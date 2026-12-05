@@ -1,0 +1,19 @@
+# StepAhead - ML environment (direct dependencies only)
+#
+# Setup, from the repo root:
+#   py -3.13 -m venv ml/.venv
+#   ml/.venv/Scripts/python -m pip install -r ml/requirements.txt   # Windows
+#   ml/.venv/bin/python     -m pip install -r ml/requirements.txt   # Linux / Pi / macOS
+#
+# requirements-lock.txt next to this file is the full `pip freeze` of the
+# environment these versions actually resolved to, if you need to match it exactly.
+#
+# Note: TensorFlow on native Windows is CPU-only (GPU support was dropped after
+# 2.10). Fine for the 1D-CNN; use WSL2 only if you ever need the GPU.
+
+numpy==2.5.5
+pandas==3.1.2
+scipy==1.18.1
+matplotlib==3.11.2
+tensorflow==2.22.0
+scikit-learn==1.9.1

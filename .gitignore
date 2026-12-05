@@ -1,0 +1,34 @@
+# Virtual environments - ml/.venv is 2.1 GB, never commit it
+.venv/
+venv/
+env/
+
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.ipynb_checkpoints/
+
+# Trained models and large artifacts
+*.h5
+*.keras
+*.tflite
+*.pb
+saved_model/
+
+# Raw recorded sensor data
+data/raw/
+
+# Arduino / PlatformIO build output
+.pio/
+build/
+*.elf
+*.bin
+*.map
+
+# Editors and OS
+.vscode/
+.idea/
+Thumbs.db
+desktop.ini
+*.swp
