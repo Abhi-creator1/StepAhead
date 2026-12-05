@@ -1,0 +1,16 @@
+[Unit]
+Description=StepAhead camera (Hailo pose -> dashboard view + vision state)
+After=stepahead.service hailort.service
+Wants=stepahead.service
+
+[Service]
+User=wave
+WorkingDirectory=/home/wave/hailo-apps
+ExecStart=/bin/bash -c 'source /home/wave/hailo-apps/setup_env.sh && exec python /home/wave/StepAhead/pi/camera_pose.py --input rpi'
+KillSignal=SIGINT
+TimeoutStopSec=10
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target
