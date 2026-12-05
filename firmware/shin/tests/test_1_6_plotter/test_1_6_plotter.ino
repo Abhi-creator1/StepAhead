@@ -1,4 +1,7 @@
 // StepAhead – test 1.6 (visual): motor buzz vs accelerometer on the Serial Plotter
+// WIRING - Arduino Nano ESP32 (3.3 V logic: never put 5 V on a GPIO pin)
+//   No. 29 LIS2DH accelerometer (SEN0224), I2C addr 0x18: SDA -> A4, SCL -> A5, VCC -> 3.3V, GND -> GND
+//   No. 9 Vibration motor module (DFR0440): signal -> D5 (PWM), VCC -> VBUS (5 V from USB), GND -> GND
 #include <Wire.h>
 const int MOTOR = D5, MOTOR_PWM = 160;
 const uint8_t ADDR = 0x18;

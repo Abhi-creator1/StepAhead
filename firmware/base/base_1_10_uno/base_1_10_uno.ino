@@ -1,56 +1,80 @@
-// StepAhead – test 1.15: power bank endurance (Nano ESP32)
-// No.29 LIS2DH (SEN0224) on A4/A5 | No.9 vibration motor (DFR0440) on D5
-// Logs uptime + boot count to flash, so you can read them on the laptop afterwards.
+// StepAhead – 1.10: Uno R4 base station, serial commands
+// WIRING - Arduino UNO R4 (5 V logic)
+//   No. 32 16x2 RGB LCD (DFR0464 V2.0), I2C text 0x3E / backlight 0x2D: SDA -> SDA, SCL -> SCL, VCC -> 5V, GND -> GND
+//   No. 11 Digital speaker module (FIT0449): signal -> D9, VCC -> 5V, GND -> GND
+//   No. 5 Push button (DFR0029): signal -> D2, VCC + GND to the Uno (idle LOW, pressed HIGH)
+//   USB -> laptop or Pi 5: serial 115200 baud, line ending "New Line"
+// LCD No.32 (DFR0464, 0x2D) | Speaker No.11 (FIT0449) on D9 | Button No.5 (DFR0029) on D2
 #include <Wire.h>
-#include <WiFi.h>
-#include <Preferences.h>
+#include "DFRobot_RGBLCD1602.h"
 
-const int MOTOR = D5, MOTOR_PWM = 160;
-const uint8_t ADDR = 0x18;
-Preferences prefs;
-uint32_t boots, nextSample;
-unsigned long samples = 0, lastSave = 0, lastPulse = 0, lastScan = 0, slowWindows = 0;
+const int SPK = 9, BTN = 2;
+DFRobot_RGBLCD1602 lcd(0x2D, 16, 2);
 
-void writeReg(uint8_t r, uint8_t v){ Wire.beginTransmission(ADDR); Wire.write(r); Wire.write(v); Wire.endTransmission(); }
+String line = "";
+bool alertOn = false;
+int bpm = 102, count = 0;
+unsigned long lastBeat = 0;
+int lastStable, lastRead; unsigned long lastChange = 0;
+
+void showOK() {
+  lcd.clear(); lcd.setRGB(0, 200, 0);
+  lcd.setCursor(0, 0); lcd.print("StepAhead  OK");
+  lcd.setCursor(0, 1); lcd.print(count); lcd.print(" freezes today");
+}
+void showAlert() {
+  lcd.clear(); lcd.setRGB(255, 0, 0);
+  lcd.setCursor(0, 0); lcd.print("FREEZE!");
+  lcd.setCursor(0, 1); lcd.print("Step to the beat");
+}
+
+void handle(String cmd) {
+  cmd.trim();
+  if (cmd.startsWith("ALERT")) {
+    int c = cmd.indexOf(',');
+    bpm = (c > 0) ? cmd.substring(c + 1).toInt() : 102;
+    if (bpm < 30 || bpm > 200) bpm = 102;
+    alertOn = true; lastBeat = 0; showAlert();
+    Serial.print("OK ALERT bpm="); Serial.println(bpm);
+  } else if (cmd == "CLEAR") {
+    alertOn = false; noTone(SPK); showOK();
+    Serial.println("OK CLEAR");
+  } else if (cmd.startsWith("COUNT")) {
+    int c = cmd.indexOf(',');
+    count = (c > 0) ? cmd.substring(c + 1).toInt() : 0;
+    if (!alertOn) showOK();
+    Serial.print("OK COUNT "); Serial.println(count);
+  } else if (cmd.length() > 0) {
+    Serial.print("UNKNOWN: "); Serial.println(cmd);
+  }
+}
 
 void setup() {
-  Serial.begin(115200); delay(1500);
-  pinMode(LED_BUILTIN, OUTPUT); pinMode(MOTOR, OUTPUT);
-  prefs.begin("endur", false);
-  boots = prefs.getUInt("boots", 0) + 1; prefs.putUInt("boots", boots);
-  Serial.println("=== 1.15 power bank test ===");
-  Serial.printf("Previous run lasted: %u s\n", prefs.getUInt("uptime", 0));
-  Serial.printf("Slow 10-s windows in previous run: %u\n", prefs.getUInt("slow", 0));
-  Serial.printf("Boot count (incl. this one): %u\n", boots);
-  Serial.println("Type c + Enter to clear all counters before a new test.");
-  prefs.putUInt("uptime", 0); prefs.putUInt("slow", 0);
-
-  Wire.begin(); writeReg(0x20, 0x57); writeReg(0x23, 0xA8);   // 100 Hz, +-8 g
-  WiFi.mode(WIFI_STA);                                         // radio on, like the real node
-  nextSample = micros();
+  Serial.begin(115200); delay(2000);
+  pinMode(BTN, INPUT);
+  lastStable = lastRead = digitalRead(BTN);
+  lcd.init();
+  showOK();
+  Serial.println("BASE READY - type ALERT,102 or CLEAR or COUNT,3");
 }
 
 void loop() {
-  unsigned long now = millis();
-  if (Serial.available() && Serial.read() == 'c') {
-    prefs.putUInt("boots", 0); prefs.putUInt("uptime", 0); prefs.putUInt("slow", 0);
-    Serial.println("Counters cleared. Now unplug and connect the power bank.");
+  // 1) read commands line by line
+  while (Serial.available()) {
+    char ch = Serial.read();
+    if (ch == '\n') { handle(line); line = ""; }
+    else if (ch != '\r' && line.length() < 40) line += ch;
   }
-  if (now - lastScan >= 30000) { lastScan = now; WiFi.scanNetworks(true); }      // keep Wi-Fi busy
-  if (now - lastPulse >= 10000) { lastPulse = now; analogWrite(MOTOR, MOTOR_PWM); }  // buzz every 10 s
-  if (now - lastPulse >= 150) analogWrite(MOTOR, 0);
-  digitalWrite(LED_BUILTIN, (now / 500) % 2);                                    // heartbeat blink
-
-  if ((int32_t)(micros() - nextSample) >= 0) {                                   // read sensor at 100 Hz
-    nextSample += 10000;
-    Wire.beginTransmission(ADDR); Wire.write(0x28 | 0x80); Wire.endTransmission(false);
-    Wire.requestFrom((int)ADDR, 6); while (Wire.available()) Wire.read();
-    samples++;
+  // 2) metronome while alert is on
+  if (alertOn && millis() - lastBeat >= 60000UL / bpm) {
+    lastBeat = millis();
+    tone(SPK, 1000, 80);
   }
-  if (now - lastSave >= 10000) {                                                 // every 10 s: save progress
-    lastSave = now;
-    if (samples < 950) prefs.putUInt("slow", ++slowWindows);
-    samples = 0;
-    prefs.putUInt("uptime", now / 1000);
+  // 3) false-alarm button (debounced)
+  int r = digitalRead(BTN);
+  if (r != lastRead) { lastRead = r; lastChange = millis(); }
+  if (millis() - lastChange > 30 && r != lastStable) {
+    lastStable = r;
+    if (r == HIGH) Serial.println("LABEL,false_alarm");
   }
 }

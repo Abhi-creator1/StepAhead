@@ -1,35 +1,19 @@
-// StepAhead – test 1.8: RGB LCD on the Uno R4 (finds the backlight address itself)
-#include <Wire.h>
-#include "DFRobot_RGBLCD1602.h"
-
-DFRobot_RGBLCD1602 *lcd;
-
-bool present(uint8_t a) { Wire.beginTransmission(a); return Wire.endTransmission() == 0; }
+// StepAhead – test 1.7: speaker on the Uno R4 (D9)
+// WIRING - Arduino UNO R4 (5 V logic)
+//   No. 11 Digital speaker module (FIT0449): signal -> D9, VCC -> 5V, GND -> GND (volume: knob on the module)
+// Metronome version (102 bpm) of the 1.7 test.
+const int SPK = 9;
 
 void setup() {
-  Serial.begin(115200); delay(2000);
-  Wire.begin();
-  Serial.print("I2C devices:");
-  for (uint8_t a = 1; a < 127; a++) if (present(a)) { Serial.print(" 0x"); Serial.print(a, HEX); }
-  Serial.println();
-
-  uint8_t rgb = 0x60;                                   // LCD version 1.0
-  if (present(0x6B)) rgb = 0x6B;                        // version 1.1
-  if (present(0x2D)) rgb = 0x2D;                        // version 2.0
-  Serial.print("Using backlight address 0x"); Serial.println(rgb, HEX);
-
-  lcd = new DFRobot_RGBLCD1602(rgb, 16, 2);
-  lcd->init();
-}
-
-void show(const char *l1, const char *l2, int r, int g, int b) {
-  lcd->clear(); lcd->setRGB(r, g, b);
-  lcd->setCursor(0, 0); lcd->print(l1);
-  lcd->setCursor(0, 1); lcd->print(l2);
+  Serial.begin(115200); delay(1500);
+  Serial.println("1) Single beep 1 kHz, 100 ms");
+  tone(SPK, 1000, 100); delay(1500);
 }
 
 void loop() {
-  show("StepAhead", "Walking", 0, 200, 0);        delay(3000);   // green
-  show("FREEZE!", "Step to the beat", 255, 0, 0); delay(3000);   // red
-  show("StepAhead", "Standing still", 0, 80, 200); delay(3000);  // blue
+  Serial.println("2) Metronome 102 beats per minute, 10 s");
+  unsigned long t0 = millis();
+  while (millis() - t0 < 10000) { tone(SPK, 1000, 80); delay(588); }   // 588 ms = 102 bpm
+  Serial.println("--- pause 5 s ---");
+  delay(5000);
 }

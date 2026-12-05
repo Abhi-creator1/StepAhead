@@ -1,4 +1,8 @@
 // StepAhead – test 1.15 v3: power bank endurance (Nano ESP32)
+// WIRING - Arduino Nano ESP32 (3.3 V logic: never put 5 V on a GPIO pin)
+//   No. 29 LIS2DH accelerometer (SEN0224), I2C addr 0x18: SDA -> A4, SCL -> A5, VCC -> 3.3V, GND -> GND
+//   No. 9 Vibration motor module (DFR0440): signal -> D5 (PWM), VCC -> VBUS (5 V from USB), GND -> GND
+//   Power: Nano ESP32 USB-C from the power bank
 // No.29 LIS2DH (SEN0224) on A4/A5 | No.9 vibration motor (DFR0440) on D5
 // v3: cue pulses at full power (255) so the motor starts reliably
 #include <Wire.h>
