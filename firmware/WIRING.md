@@ -1,6 +1,7 @@
 # StepAhead wiring (tested in Phase 1)
 
 Every connection below was bench-tested (tasks 1.3 to 1.10, 1.15). Kit numbers refer to the DFRobot Gravity kit list.
+The shin node is now assembled in the 3D-printed pod with this same wiring: see `docs/shin-assembly.md`.
 
 ## Shin node: Arduino Nano ESP32 (3.3 V logic, never put 5 V on a GPIO pin)
 

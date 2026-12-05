@@ -1,2 +1,6 @@
 # ML data: downloaded (raw) and generated (processed). Rebuild with the commands in ml/README.md.
 data/
+
+# Trained models (rebuild with train_cnn.py + quantize.py). The C header fog_model_data.h IS committed for the firmware.
+models/*.keras
+models/*.tflite
