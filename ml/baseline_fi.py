@@ -107,7 +107,7 @@ def main():
           f"median delay {np.nanmedian(r[:, 2]):.2f} s")
     RESULTS.parent.mkdir(parents=True, exist_ok=True)
     with open(RESULTS, "w") as fh:
-        fh.write("subject,fi_th,pow_th,sens,spec,median_delay_s,episodes_found,episodes\n")
+        fh.write("subject,fi_th,pow_th,sens,spec,median_delay_s,episodes_found,episodes,on_at_onset\n")
         for row in rows:
             fh.write(",".join(f"{v:.3f}" if isinstance(v, float) else str(v) for v in row) + "\n")
     print(f"Saved {RESULTS}")

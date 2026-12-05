@@ -1,4 +1,4 @@
-subject,fi_th,pow_th,sens,spec,median_delay_s,episodes_found,episodes
+subject,fi_th,pow_th,sens,spec,median_delay_s,episodes_found,episodes,on_at_onset
 1,-0.500,3.800,0.954,0.643,0.000,21,21,16
 2,-0.500,4.000,0.918,0.689,0.000,21,21,16
 3,-0.500,4.000,0.941,0.668,0.000,40,40,36
