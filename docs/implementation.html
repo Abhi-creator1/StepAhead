@@ -1,0 +1,242 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Implementation</title><link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin><link href="https://fonts.googleapis.com/css2?family=Archivo:wght@600;800&family=Source+Sans+3:wght@400;600;700&display=swap" rel="stylesheet"><style id="css">
+/* VOICE work: a build traveller the team ticks off at the bench
+   IDEA the job card / build traveller that moves with a hardware build, signed off step by step
+   PICTURE the build route: 8 phases as stations, each filling with its progress
+   COLOUR white / night, ink, StepAhead red for done and focus, steel blue for in-progress
+   TYPE Archivo 800 + Source Sans 3
+   LAYOUT title + overall progress, route strip full width, then phases as stacked task lists */
+:root{color-scheme:light dark;--bg:light-dark(#ffffff,#0f1317);--ink:light-dark(#14171c,#e9edf1);--mute:light-dark(#5a6370,#9aa5b1);--rule:light-dark(#dde2e8,#26303a);--tint:light-dark(#f3f6f9,#161c22);--red:light-dark(#c8102e,#ff5a6e);--redt:light-dark(#fde8eb,#3a1820);--blue:light-dark(#1d5f8a,#6fb4e0);--bluet:light-dark(#e6f0f7,#14273a)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html{scroll-padding-top:80px}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 "Source Sans 3",system-ui,sans-serif;overflow-x:clip}
+h1,h2{font-family:Archivo,system-ui,sans-serif;letter-spacing:-.02em;line-height:1.08;margin:0;text-wrap:balance}
+h1{font-size:clamp(34px,5vw,50px);font-weight:800}
+h2{font-size:clamp(22px,2.6vw,28px);font-weight:800}
+.band{padding:clamp(22px,3.5vw,44px) max(5vw,16px)}
+.wrap{max-width:1100px;margin:0 auto}
+.top{display:grid;grid-template-columns:minmax(0,1.4fr) minmax(0,1fr);gap:18px 40px;align-items:end}
+.lede{margin:12px 0 0;max-width:62ch;font-size:17px}
+.big{font:800 clamp(40px,6vw,64px)/1 Archivo,sans-serif;white-space:nowrap}
+.big small{font-size:18px;font-weight:600;color:var(--mute);margin-left:8px}
+.meter{height:10px;border-radius:5px;background:var(--rule);overflow:hidden;margin-top:10px}
+.meter i{display:block;height:100%;background:var(--red)}
+.route{display:grid;grid-template-columns:repeat(8,minmax(0,1fr));gap:6px;margin-top:26px}
+.stn{display:block;text-decoration:none;color:var(--ink);border-radius:8px;background:var(--tint);padding:10px 10px 12px;position:relative;overflow:hidden;min-height:92px}
+.stn .fill{position:absolute;left:0;bottom:0;height:6px;background:var(--red)}
+.stn b{display:block;font:800 22px/1 Archivo,sans-serif;color:var(--mute)}
+.stn span{display:block;font-size:14px;font-weight:600;line-height:1.25;margin-top:6px}
+.stn em{display:block;font-style:normal;font-size:13px;color:var(--mute);margin-top:4px}
+.stn.now{outline:2px solid var(--blue);background:var(--bluet)}
+.stn.full b{color:var(--red)}
+.stn:focus-visible{outline:3px solid var(--blue)}
+.bar{position:sticky;top:0;z-index:5;background:var(--bg);border-block:1px solid var(--rule);padding:10px max(5vw,16px)}
+.bar .wrap{display:flex;flex-wrap:wrap;gap:8px 12px;align-items:center}
+.chip{font:600 14px "Source Sans 3",sans-serif;min-height:38px;padding:6px 12px;border-radius:19px;border:1.5px solid var(--rule);background:var(--bg);color:var(--ink);cursor:pointer}
+.chip[aria-pressed=true]{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+.chip:focus-visible,button:focus-visible,input:focus-visible,textarea:focus-visible{outline:3px solid var(--blue);outline-offset:2px}
+.who{margin-left:auto;display:flex;gap:6px;align-items:center;font-size:14px;color:var(--mute)}
+.who input{font:16px "Source Sans 3",sans-serif;width:9em;min-height:38px;padding:4px 10px;border:1.5px solid var(--rule);border-radius:8px;background:var(--bg);color:var(--ink)}
+.sync{font-size:13px;color:var(--mute);width:100%}
+.next{background:var(--bluet);border-radius:10px;padding:14px 18px;margin-bottom:8px;display:flex;flex-wrap:wrap;gap:6px 14px;align-items:baseline}
+.next b{font-family:Archivo,sans-serif}
+.next a{color:var(--blue);font-weight:700}
+.phase{margin-top:34px}
+.ph{display:flex;flex-wrap:wrap;gap:6px 16px;align-items:baseline;border-bottom:2px solid var(--ink);padding-bottom:8px}
+.ph .n{font:800 15px Archivo,sans-serif;color:var(--red);white-space:nowrap}
+.ph .c{margin-left:auto;font-size:14px;color:var(--mute);white-space:nowrap}
+.goal{color:var(--mute);margin:8px 0 6px;max-width:75ch}
+.task{border-bottom:1px solid var(--rule);display:grid;grid-template-columns:44px minmax(0,1fr);gap:0 10px;padding:10px 0}
+.task.hid{display:none}
+.ck{width:32px;height:32px;margin:4px 0 0 4px;border-radius:8px;border:2px solid var(--mute);background:var(--bg);cursor:pointer;display:grid;place-items:center;padding:0}
+.ck svg{width:20px;height:20px;opacity:0}
+.task.done .ck{background:var(--red);border-color:var(--red)}
+.task.done .ck svg{opacity:1}
+.task.done .tt{color:var(--mute);text-decoration:line-through;text-decoration-thickness:1px}
+details>summary{cursor:pointer;list-style:none;display:flex;flex-wrap:wrap;gap:4px 10px;align-items:baseline;padding:6px 0;min-height:40px}
+details>summary::-webkit-details-marker{display:none}
+.tt{font-weight:700;font-size:17px}
+.id{font:700 13px Archivo,sans-serif;color:var(--mute);white-space:nowrap}
+.tr{font-size:12px;font-weight:700;padding:2px 8px;border-radius:10px;background:var(--tint);color:var(--mute);white-space:nowrap}
+.stamp{font-size:13px;color:var(--red);white-space:nowrap}
+.body{padding:4px 0 10px}
+.body ol{margin:6px 0 10px;padding-left:22px}
+.body li{margin-bottom:5px}
+.dw{border-left:4px solid var(--red);background:var(--redt);padding:8px 12px;border-radius:0 6px 6px 0;margin:8px 0}
+code{font:14px ui-monospace,Menlo,Consolas,monospace;background:var(--tint);padding:1px 5px;border-radius:4px;overflow-wrap:anywhere}
+textarea{width:100%;font:16px "Source Sans 3",sans-serif;min-height:64px;padding:8px 10px;border:1.5px solid var(--rule);border-radius:8px;background:var(--bg);color:var(--ink);resize:vertical}
+label.nl{font-size:13px;font-weight:700;color:var(--mute);display:block;margin-top:8px}
+.pins{border-collapse:collapse;width:100%;font-size:15px;margin:8px 0}
+.pins th,.pins td{text-align:left;padding:6px 8px;border-bottom:1px solid var(--rule)}
+.pins th{font-family:Archivo,sans-serif;font-size:14px}
+.scroll{overflow-x:auto}
+footer{color:var(--mute);font-size:14px;margin-top:40px}
+@media(max-width:860px){.top{grid-template-columns:minmax(0,1fr)}.route{grid-template-columns:repeat(4,minmax(0,1fr))}}
+@media(max-width:480px){.route{grid-template-columns:repeat(2,minmax(0,1fr))}.who{margin-left:0}}
+.sub{font-size:14px;color:var(--mute);margin:6px 0 0}
+.cut{margin-top:22px;border-left:4px solid var(--red);background:var(--redt);padding:10px 14px;border-radius:0 8px 8px 0;font-size:16px}
+.cps{list-style:none;margin:14px 0 0;padding:0;border-top:2px solid var(--ink)}
+.cpi{display:grid;grid-template-columns:44px 6.2em minmax(0,1fr);gap:0 10px;align-items:start;padding:8px 0;border-bottom:1px solid var(--rule)}
+.cpi .ct{font:800 18px/1.3 Archivo,sans-serif;white-space:nowrap;padding-top:6px}
+.cpi .cx{padding-top:6px}
+.cpi.nx{background:var(--bluet);border-radius:8px}
+.cpi.nx .ct{color:var(--blue)}
+.cpi.ok .ct{color:var(--red)}
+.cpi.ok .cx{color:var(--mute)}
+.cpk{width:32px;height:32px;margin:4px 0 0 6px;border-radius:50%;border:2px solid var(--mute);background:var(--bg);cursor:pointer;display:grid;place-items:center;padding:0}
+.cpk svg{width:18px;height:18px;opacity:0}
+.cpi.ok .cpk{background:var(--red);border-color:var(--red)}
+.cpi.ok .cpk svg{opacity:1}
+.refs a{font:700 13px Archivo,sans-serif;color:var(--blue);margin-right:4px}
+.lt{font-style:normal;font-size:13px;font-weight:700;color:var(--red)}
+.grp{display:flex;flex-wrap:wrap;gap:6px;padding-right:8px;border-right:1px solid var(--rule)}
+.tier{font-size:12px;font-weight:700;padding:2px 8px;border-radius:10px;white-space:nowrap;border:1.5px solid currentColor}
+.tier.C{color:var(--red)}
+.tier.P{color:var(--blue)}
+.tier.S{color:var(--mute);border-style:dashed}
+.goal a{color:var(--blue);font-weight:700}
+@media(max-width:600px){.cpi{grid-template-columns:44px minmax(0,1fr)}.cpi .cx{grid-column:2}.grp{border-right:0}}
+</style></head><body><div id="root"><div class="band"><div class="wrap"><h1>Implementation</h1><p class="lede">Loading the build checklist…</p></div></div></div><script type="application/json" id="state">{"done":{"1.1":{"by":"","at":"Sat 02:46 AM"},"1.11":{"by":"Abhishek","at":"Sat 05:51 AM"},"1.2":{"by":"","at":"Sat 05:53 AM"},"1.12":{"by":"Abhishek","at":"Sat 06:27 AM"},"1.13":{"by":"Abhishek","at":"Sat 06:37 AM"},"1.14":{"by":"Abhishek","at":"Sat 08:58 AM"},"1.3":{"by":"Piyush","at":"Sat 09:04 AM"},"1.4":{"by":"Piyush","at":"Sat 09:04 AM"},"1.5":{"by":"Piyush","at":"Sat 09:04 AM"},"1.6":{"by":"Piyush","at":"Sat 09:04 AM"},"1.7":{"by":"Piyush","at":"Sat 09:04 AM"},"1.8":{"by":"Piyush","at":"Sat 09:04 AM"},"1.9":{"by":"Piyush","at":"Sat 09:04 AM"},"1.10":{"by":"Piyush","at":"Sat 09:04 AM"},"1.15":{"by":"Piyush","at":"Sat 10:28 AM"}},"notes":{"1.2":"Arduino part with piyush, git with Abhishek. Git repo + Python/TF on ML laptop done (Abhishek). Arduino IDE 2.x on Piyush's laptop. Boards: Arduino ESP32 + UNO R4. Libraries: DFRobot_LIS 1.0.1 (DFRobot_LIS2DH12 not in Library Manager) + DFRobot_RGBLCD1602. Sketchbook: C:\\Users\\hp\\Arduino\\StepAhead. Blink OK on both boards (Piyush).","1.11":"Raspberry Pi OS Trixie 64-bit, kernel 6.18.65, hostname stepahead, user wave. throttled=0x0, 46.1 C. On phone hotspot the IP changes: find it with a ping scan + arp (MAC 88-a2-9e-f5-67-08).","1.12":"Hailo-8 detected at PCIe 0001:01:00.0, firmware 4.23.0 (hailo-all on Trixie). If not detected: check the PCIe ribbon is connected.","1.14":"hailo-apps (not the outdated hailo-rpi5-examples). VNC via TigerVNC viewer. cd ~/hailo-apps; source setup_env.sh; hailo-pose --input rpi --show-fps. Person conf 0.97, keypoints steady. fps: to fill in.","1.3":"Blink + Serial OK. Wi-Fi scan finds networks. Upload via DFU port, Serial Monitor via COM port. On LIBUSB_ERROR_PIPE: double-tap reset.","1.4":"No. 29 LIS2DH accelerometer (SEN0224). Address 0x18, units mg (raw register read), ±8 g, 100 Hz confirmed (1000 samples/10 s). Flat: Z ≈ −1000 mg. Noise at rest ±10–20 mg.","1.5":"No. 9 Vibration motor module (DFR0440) on D5, VCC on VBUS (5 V). PWM 160 clearly felt on the shin. Cue 150 ms at 102/min clearly noticeable. Short cue pulses (150 ms) use PWM 255; 160 only for long buzzes.","1.6":"Motor next to sensor: max ±20 mg ripple, no buzz-synced spikes. No gating needed. Re-check on the shin.","1.7":"No. 11 Digital speaker module (FIT0449) on Uno R4 D9, 5V. Works. Quiet sound was a faulty wire, fixed.","1.8":"No. 32 16x2 RGB LCD (DFR0464) V2.0. Addresses: text 0x3E, backlight 0x2D. Text + colours OK.","1.9":"No. 5 Push button (DFR0029) on Uno R4 D2. Idle LOW, pressed HIGH. Debounce: 1 count per press.","1.10":"Sketch base_1_10_uno v2. ALERT,bpm → red + beat; CLEAR → green; COUNT,n → \"n freezes today\"; button → LABEL,false_alarm (ignored during beeps). Serial Monitor needs \"New Line\". Faulty wire caused quiet sound + false labels, fixed.","1.15":"Nano ESP32 + No. 29 accelerometer + No. 9 motor on power bank, Wi-Fi on, 3 cue pulses every 10 s: ~26 min without reset or power bank shutoff (sketch test_1_15_powerbank v3). Motor failure during the test was a faulty jumper wire, replaced."},"cp":{}}</script><script id="app">
+{
+const HEAD='<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Implementation</title><link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin><link href="https://fonts.googleapis.com/css2?family=Archivo:wght@600;800&family=Source+Sans+3:wght@400;600;700&display=swap" rel="stylesheet">';
+const OWN={P:'Piyush: Arduino (shin node + Uno base)',A:'Abhishek: Pi + Git',M:'Shubham: ML',T:'Whole team'};
+const OWS={P:'Piyush',A:'Abhishek',M:'Shubham',T:'Team'};
+const PH=[
+{n:'Check sensors and electronics',s:'Sensors',g:'Bench-test every part on its own before anything is wired together.',t:[
+['1.1','Inventory and label every part','C','T',['Lay out everything from the kit list and tick it off. Note anything missing or damaged in the notes.','Label each Gravity module with tape (name + number from the kit list).','Check the Pi 5 starter kit: 27 W USB-C supply, active cooler, microSD card, case.','Check the camera cable: the Pi 5 needs a 22-to-15-pin cable for Camera Module 3.','Photograph the layout for the "hardware we used" slide.'],'Every part is accounted for, and any gap is written down with who will fetch it.'],
+['1.2','Toolchains and shared Git repo','C','A',['Arduino IDE 2.x with "Arduino ESP32 Boards" (Nano ESP32) and "Arduino UNO R4 Boards"; DFRobot LIS2DH12 and RGB LCD1602 libraries (Piyush\'s laptop).','Git repo with <code>firmware/shin</code>, <code>firmware/base</code>, <code>pi/</code>, <code>ml/</code>, <code>docs/</code> and a <code>CREDITS.md</code> from the start (Abhishek).','Python 3 with numpy, pandas, scipy, matplotlib and TensorFlow on the ML laptop.'],'Blink uploads to both boards and everyone can push to the repo.'],
+['1.3','Arduino Nano ESP32: basic health check','C','P',['Upload Blink, then a Serial print at 115200 baud.','If uploading fails, double-tap reset to enter bootloader mode and retry.','Run the WiFiScan example.','3.3 V logic: never put 5 V on a GPIO pin.'],'Serial output works and the Wi-Fi scan finds networks.'],
+['1.4','LIS2DH accelerometer: read, verify axes and units','C','P',['Wire the Gravity I2C connector: VCC to 3.3 V, GND, SDA to A4, SCL to A5.','I2C scanner: expect 0x18 or 0x19; note which.','Run the DFRobot example. Lying flat, one axis reads about 1 g, the others near 0.','<b>Check the units:</b> find out whether the library returns mg or g. Daphnet is in mg, so convert to mg everywhere (1 g = 1000 mg) before any data is saved.','Point each axis down in turn and mark X, Y, Z on the board.','Set 100 Hz and ±8 g; count samples in 10 s to confirm about 100 Hz.'],'Readings in mg at about 100 Hz, axes marked, address and units written in the notes.'],
+['1.5','Vibration motor (DFR0440): drive and feel test','C','P',['Signal to <b>D5</b>, VCC to 5 V (VBUS when on USB), GND. Also try 3.3 V and note the difference.','On/off with <code>digitalWrite</code>, then <code>analogWrite</code> at 80, 160, 255.','Cue pattern: 150 ms on, repeated at 1.7 Hz.','Hold against the shin through a sock and pick a strength that is clearly felt.'],'A cue pattern you can clearly feel, with its PWM value in the notes.'],
+['1.6','Check that the motor disturbs the accelerometer','C','P',['Tape motor and accelerometer to the same plastic about 5 cm apart; log with the motor off, then on.','See whether the buzz shows up in the 3 to 8 Hz band.','<b>Simplest fix if it does:</b> ignore detection (skip the model and freeze index) while a pulse is on. Only if that is not enough, add distance or foam.'],'A written decision: gate detection during pulses, or not needed.'],
+['1.7','Speaker module (FIT0449) on the Uno R4','P','P',['Signal to <b>D9</b>, VCC, GND.','<code>tone()</code> 1 kHz for 100 ms; metronome beep every 588 ms (102 bpm).','Set the volume knob for a noisy hall.'],'A clear metronome beat at 102 bpm.'],
+['1.8','16x2 RGB LCD on the Uno R4','P','P',['Connect to SDA, SCL, 5 V, GND.','I2C scanner: note the addresses (LCD and backlight may be two).','HelloWorld, then green and red backlight.'],'Text shows and the backlight switches green and red.'],
+['1.9','Push button on the Uno R4','P','P',['Gravity push button to <b>D2</b>.','<code>digitalRead</code> with a 30 ms software debounce; print "BUTTON" per press.'],'Exactly one message per press.'],
+['1.10','Uno R4 base station: serial command test','C','P',['Parse lines from Serial: <code>ALERT,102</code>, <code>CLEAR</code>, <code>COUNT,3</code>.','Core version: the Uno\'s on-board LED (and Serial print) shows the state. With the Plus parts: red LCD + metronome on ALERT, green on CLEAR, button sends <code>LABEL,false_alarm</code>.','Test by typing commands in the Serial Monitor.'],'The commands work from the Serial Monitor.'],
+['1.11','Raspberry Pi 5: first boot','C','A',['Flash Raspberry Pi OS 64-bit (Bookworm) with Imager: hostname <code>stepcue</code>, user, SSH on.','Fit the active cooler.','Update over Ethernet or venue Wi-Fi.','<code>vcgencmd get_throttled</code> should print <code>throttled=0x0</code>.'],'The Pi boots, SSH works, no undervoltage.'],
+['1.12','AI HAT (Hailo-8): install and detect','P','A',['Pi off, mount the HAT and its PCIe ribbon.','<code>sudo apt install hailo-all</code>, reboot.','<code>hailortcli fw-control identify</code> reports a Hailo-8.'],'The Hailo-8 is detected.'],
+['1.13','Camera Module 3: preview and focus','P','A',['Pi off, connect with the 22-to-15-pin cable.','<code>rpicam-hello -t 10000</code>; check autofocus.','Ask before pointing the camera at anyone outside the team (see 8.8).'],'Live preview works and focuses on a person 3 m away.'],
+['1.14','Pose model running on the Hailo','P','A',['Use Hailo\'s Raspberry Pi 5 examples (hailo-rpi5-examples on GitHub) and its install script.','Run the pose estimation example on the Pi camera; note fps and keypoint stability.','Cut rule: if pose is not running by Sat 13:00, the camera stays Plus only.'],'Pose keypoints drawn live, at least 15 fps.'],
+['1.15','Power bank endurance test','C','P',['Nano ESP32 on the power bank with accelerometer streaming, Wi-Fi on, motor pulsing every 10 s.','30 minutes; watch for resets.','Some power banks switch off at low current: note it and swap if so.'],'30 minutes without a reset or shutdown.']]},
+{n:'Make the connections',s:'Wiring',g:'Fix the pin map, get the boards talking, and make the shin wiring survive walking.',t:[
+['2.1','Pin map: the single source of truth','C','T',['<div class="scroll"><table class="pins"><tr><th>Board</th><th>Pin</th><th>Connects to</th></tr><tr><td>Nano ESP32</td><td>A4 / A5</td><td>LIS2DH SDA / SCL</td></tr><tr><td>Nano ESP32</td><td>3.3 V, GND</td><td>LIS2DH power</td></tr><tr><td>Nano ESP32</td><td>D5 (PWM)</td><td>Vibration motor signal</td></tr><tr><td>Nano ESP32</td><td>VBUS, GND</td><td>Vibration motor power</td></tr><tr><td>Uno R4</td><td>SDA / SCL, 5 V</td><td>16x2 RGB LCD</td></tr><tr><td>Uno R4</td><td>D9</td><td>Speaker module</td></tr><tr><td>Uno R4</td><td>D2</td><td>"False alarm" button</td></tr><tr><td>Uno R4</td><td>USB</td><td>Pi 5 (serial and power)</td></tr><tr><td>Pi 5</td><td>CAM, PCIe</td><td>Camera Module 3, AI HAT</td></tr></table></div>','Put these in one <code>pins.h</code> per sketch (and a config file on the Pi) and never hard-code a pin anywhere else. Any change is made here first.'],'Pin map in the repo and on the whiteboard.'],
+['2.2','Breadboard the shin node','C','P',['Wire accelerometer and motor to the Nano ESP32 as in the pin map.','Test sketch: motor buzzes when total acceleration goes above 2 g (a foot stamp).'],'A foot stamp makes the motor buzz every time.'],
+['2.3','Breadboard the base station','P','P',['Wire LCD, speaker and button to the Uno R4 as in the pin map; load the base firmware.'],'All commands still work with everything connected.'],
+['2.4','Pi Wi-Fi hotspot','C','A',['<code>sudo nmcli device wifi hotspot ifname wlan0 ssid StepAhead password &lt;choose one&gt;</code>','<code>sudo nmcli connection modify Hotspot connection.autoconnect yes</code>','The Pi is at <code>10.42.0.1</code>. Use Ethernet for internet while the hotspot runs.'],'A phone joins StepAhead and pings 10.42.0.1 with the internet unplugged.'],
+['2.5','ESP32 to Pi over UDP','C','A',['ESP32 (Piyush) sends <code>{"seq":1,"p":0.04,"fi":-2.7,"batt":87}</code> to 10.42.0.1:5005 four times a second.','Pi (Abhishek) listens on port 5005 and prints packets.','Walk 5 m away and count lost packets via the seq numbers.'],'Under 1% loss at demo distance.'],
+['2.6','Pi to Uno over USB serial','P','A',['The Uno appears as <code>/dev/ttyACM0</code>; <code>sudo usermod -aG dialout $USER</code>.','pyserial: send <code>ALERT,102</code> and <code>CLEAR</code>, read button labels.'],'The Pi triggers the Uno alert.'],
+['2.7','Message format: plain UDP','C','A',['Plain JSON over UDP: no acknowledgements, no re-sending.','ESP32 to Pi: <code>STATUS</code> (4 per second), <code>FREEZE_START</code>, <code>FREEZE_END</code>. Send each event 3 times in a row with the same seq; the Pi ignores repeats.','Pi to ESP32: <code>CANCEL</code>, <code>CUE_ON</code>, <code>THRESHOLD</code>. Pi to Uno: <code>ALERT,bpm</code>, <code>CLEAR</code>, <code>COUNT,n</code>.','Write it as half a page in <code>docs/protocol.md</code>.'],'Everyone codes against docs/protocol.md.'],
+['2.8','Make the shin wiring wearable','C','P',['Short soldered wires or locking connectors instead of loose jumpers.','Strain relief with hot glue or cable ties; mark polarity.','Shake test: shake hard for 2 minutes while logging.'],'No dropouts or resets in the shake test, and nothing loose.'],
+['2.9','Physical power ON/OFF switch on the shin node','C','P',['Required by the rules: an off switch, separate from cancelling the cue.','Easiest: a USB cable with an inline on/off switch between power bank and Nano ESP32. Otherwise cut the cable\'s 5 V wire through a slide switch.','Label it ON / OFF and make it reachable while worn.'],'One flick turns the whole shin node off.']]},
+{n:'Mounts and housings',s:'Mounts',g:'Default: Velcro and tape on the shin, a cardboard box for the base. 3D printing only if someone is idle.',t:[
+['3.7','Velcro and tape shin mount','C','P',['Tape the accelerometer flat and rigid to a small plastic or card plate, axes as marked in 1.4.','Strap the plate to the outer shin with Velcro; motor in its own spot touching the skin.','Tape every wire down: nothing loose.'],'Stays put during a 5-minute walk with turns.'],
+['3.1','Measure every part','P','T',['Calipers on the Nano ESP32, LIS2DH, motor board, power bank and strap; note USB-C clearance.'],'A dimension sketch in the repo.'],
+['3.2','Design a 3D-printed shin pod (if someone is idle)','P','T',['Curved plate with strap slots, sensor screwed flat with axes on the lid, separate motor pocket, USB-C cut-out, switch access.'],'CAD checked by a second teammate.'],
+['3.3','Print and fit the shin pod','P','T',['Test print first, then final in PETG or PLA, 0.2 mm, 30% infill; wear it for 5 minutes.'],'Replaces the Velcro plate without rattles.'],
+['3.4','Base station box','P','T',['Cardboard box with a window for the LCD, holes for speaker and button. Print one only if someone is idle.'],'The base station is boxed and its USB reaches the Pi.'],
+['3.5','Camera and Pi mount','P','A',['Camera about 1 m high seeing head to toe along the walkway; tripod or a taped stand. Pi with airflow for the HAT.'],'The camera sees the whole walkway.'],
+['3.6','Demo props','C','T',['A "doorway" from two chairs or cardboard.','Tape the walkway every metre.'],'The demo area can be set up in 5 minutes.']]},
+{n:'Shin firmware and freeze-index baseline',s:'Firmware',g:'Real data flowing and a detector that works without ML, so there is always a demo.',t:[
+['4.1','Shin firmware v1: logging mode','C','P',['Sample the LIS2DH at 100 Hz with a hardware timer, in mg.','Send batches of 25 samples over UDP; the Pi saves CSV with timestamps.'],'A 5-minute recording has no gaps.'],
+['4.2','Record our own dataset','C','M',['Team members wearing the mount: 5 minutes walking, turns, standing, sitting.','Mimicked freezes, about 30 each: trembling, shuffling, no movement.','Mark start and end with a key press. Only team members are filmed (8.8).'],'At least 60 labelled freezes and 20 minutes of other activity.'],
+['4.3','Freeze index on the ESP32','C','P',['Resample to 64 Hz; 128-sample window per axis, updated every 0.25 s.','Power in 0.5 to 3 Hz and 3 to 8 Hz with an FFT (ESP-DSP); ratio = freeze index.','Cue on after 2 windows over threshold; off after 1 s under. Skip windows while a pulse is on (1.6).','Tune the threshold on recorded data.'],'Mimicked freezes detected in under 1.5 s, under 1 false alarm per 5 minutes.']]},
+{n:'Train the ML model',s:'Model',g:'Starts immediately: Daphnet needs no hardware. A small CNN trained on real patients, running on the ESP32 with the internet off.',t:[
+['5.1','Prepare the Daphnet dataset','C','M',['Download Daphnet Freezing of Gait from the UCI Machine Learning Repository; add it to CREDITS.md.','Columns: time, ankle x y z, thigh x y z, trunk x y z (mg, 64 Hz), label (0 = not in experiment, 1 = no freeze, 2 = freeze).','Keep ankle columns, drop label 0.','Map our LIS2DH axes onto Daphnet\'s using gravity.'],'Clean windows and labels, split by patient.'],
+['5.2','Make windows and splits','C','M',['2 s windows (128 x 3), 0.25 s hop; freeze if more than half labelled freeze.','Leave-one-patient-out splits; score the freeze index on them as the baseline.'],'Daphnet windows ready (Sat 08:00 checkpoint).'],
+['5.7','Dummy TensorFlow Lite Micro model on the Nano ESP32','C','P',['De-risk the toolchain before the real model exists: train a tiny model on random data with the same input shape (128 x 3) and convert to int8.','Install a TFLite Micro port for the ESP32 in Arduino (for example the TensorFlowLite_ESP32 library) and run it.','<b>Fallback:</b> if it does not run by Sat 12:00, switch to Edge Impulse (it exports an Arduino library for the ESP32).'],'Dummy model runs on the Nano ESP32 by Sat 11:00.'],
+['5.3','Train the 1D-CNN','C','M',['3 conv layers (16 to 32 filters), global average pooling, one dense layer; freeze index as an extra input.','Class weights; report sensitivity, specificity and delay per patient.'],'The CNN beats the freeze index on average.'],
+['5.4','Quantise and convert','C','M',['Full int8 TensorFlow Lite with real windows as the representative set.','Under 2 points accuracy loss; <code>xxd -i model.tflite</code>; under 50 KB.'],'An int8 model under 50 KB.'],
+['5.5','Real model on the ESP32 drives the cue','C','P',['Swap the dummy model for the real one (or the Edge Impulse library).','Same windows as the freeze index; check 20 saved windows match the laptop.','Model output drives the vibration cue.'],'Real model on the ESP32 drives the cue by Sat 13:00.'],
+['5.6','Fine-tune on team data and set the trigger','P','M',['Fine-tune on our recordings, keeping Daphnet scores.','Trigger: over 0.8 in 2 windows starts the cue; under 0.3 for 1 s stops it.'],'Mimicked freezes cued in under 1 s.']]},
+{n:'Pi dashboard, camera and fusion',s:'Pi',g:'Core is a simple dashboard and episode list. Camera fusion is Plus.',t:[
+['6.4','Episode list as CSV','C','A',['On FREEZE_START and FREEZE_END, append a row to <code>episodes.csv</code>: start, end, duration, source, cancelled or not.','Send <code>COUNT,n</code> to the Uno after each episode.'],'Every test episode is in the CSV.'],
+['6.5','Simple dashboard, fully offline','C','A',['Flask page on the Pi: freeze probability as a moving line, episode list from the CSV, link status.','No CDN and no web fonts: serve every script and style from the Pi itself.','Open it on a laptop or phone on the StepAhead network.'],'Runs 30 minutes with the internet unplugged.'],
+['6.1','Gait features from pose','P','A',['Track the main person\'s hip over time: forward speed, stepping, cadence. Calibrate with the floor tape.','Frames are processed in memory and never saved (8.8).'],'Speed and cadence roughly match a stopwatch.'],
+['6.2','Vision freeze rule','P','A',['Freeze: was walking, hips not advancing for 0.7 s.','Calm stop: hips stopped and legs still with no leg alarm.','No-movement freeze: motionless mid-stride over 1.5 s.'],'Tells freezes from deliberate stops in 9 of 10 tries.'],
+['6.3','Fusion: cancel and cue','P','A',['Leg alarm plus calm stop on camera: send CANCEL.','Vision no-movement freeze with no leg alarm: send CUE_ON.','Leg alarm plus vision freeze: log as confirmed and send ALERT to the Uno.'],'All three cases work live.']]},
+{n:'Personalisation',s:'Personalise',g:'Plus: personalise by sending a better threshold to the leg. Full on-Pi fine-tuning and Wi-Fi model updates are Stretch: pitch slides only, or simulated and declared.',t:[
+['7.6','Threshold personalisation from the Pi','P','A',['The Pi keeps the leg\'s probabilities for camera-confirmed freezes and cancelled false alarms.','It picks the threshold that best separates them for this person and sends <code>THRESHOLD,0.72</code> to the ESP32, which stores it.','Show "personalised threshold" on the dashboard.'],'A threshold update changes the leg\'s behaviour live.'],
+['7.5','Prepare the personalisation demo','P','T',['Choose a freeze style the default threshold misses (a slower, smaller tremble).','Camera confirms it, press "Personalise", the new threshold arrives, camera off, the leg catches it.'],'Works 3 times in a row.'],
+['7.1','Store labelled windows','S','A',['Save raw 2 s windows with each confirmed or cancelled event as training data.'],'Slide or simulated and declared.'],
+['7.2','Fine-tune on the Pi','S','M',['Retrain the last layers on the patient\'s windows plus Daphnet replay; re-quantise.'],'Slide or simulated and declared.'],
+['7.3','Model update over Wi-Fi with rollback','S','P',['Download the new model to LittleFS, switch after a checksum, keep the previous for rollback.'],'Slide or simulated and declared.'],
+['7.4','Outdoor mode and sync','S','P',['Log episodes in flash while the Pi is unreachable; upload on reconnect.'],'Slide or simulated and declared.'],
+['7.7','Pre-freeze prediction','S','M',['Label the 2 s before each freeze as "pre-freeze" and cue early.'],'Slide or simulated and declared.']]},
+{n:'Rules, test, pitch and demo',s:'Demo',g:'The hackathon rules, the internet-off proof, and a rehearsed pitch: 5 minutes with about 2 minutes of live demo.',t:[
+['8.5','Declare own hardware at registration','C','T',['Declare: Arduino Nano ESP32, Arduino Uno R4, DFRobot Gravity kit, Raspberry Pi 5, AI HAT (Hailo-8), Camera Module 3. Add anything else brought from home.'],'Declared at project registration.'],
+['8.6','Credits list','C','T',['In CREDITS.md and on a slide: Daphnet dataset (UCI), Moore et al. 2008 freeze index, Arduino and DFRobot libraries, TensorFlow Lite Micro (or Edge Impulse), the Hailo pose model and examples, Flask, and AI-assisted code and docs.'],'Every reused piece of code, model and data is listed.'],
+['8.7','"Real vs simulated" slide','C','T',['Real: running hardware, the model on the ESP32 with internet off, training on real patient data (Daphnet).','Simulated: freezes are mimicked by teammates; anything Stretch shown is declared as a concept.','A prototype, not a medical device.'],'Slide agreed by all three.'],
+['8.8','Filming consent','C','T',['Only team members on camera unless someone agrees first.','Frames are processed in memory and never stored; say so on a sign at the table.'],'A consent sign at the table, and no stored video of anyone else.'],
+['8.9','Full internet-off test','C','A',['Unplug Ethernet and turn off venue Wi-Fi on every device; Pi hotspot only.','Run the full chain: leg, Pi dashboard, Uno alert. Check the dashboard loads with no CDN or web fonts.'],'The whole demo works offline (Sat 22:00 checkpoint).'],
+['8.1','End-to-end test runs','P','T',['5 full runs: record cue delay, false alarms and camera results.'],'A small results table for the pitch.'],
+['8.2','Failure drills','C','T',['Turn the Pi\'s Wi-Fi off mid-walk: the leg still cues.','Reboot the Pi: everything reconnects.','Know the power bank\'s run time; bring a spare.'],'Every drill recovers without a laptop.'],
+['8.3','Pitch slides (5 minutes)','C','T',['Problem, why edge, system, about 2 minutes of live demo, results, real vs simulated, credits, limits and next steps (Stretch items).'],'A 5-minute deck the team agrees on.'],
+['8.4','Rehearse, roles and backup video','C','T',['Roles: walker, narrator, operator at the Pi.','5 timed rehearsals before Sun 12:00.','Record a backup video of a good run on two devices.'],'5 rehearsals done and the backup video on two devices.']]}];
+const CP=[
+['cp1','2026-12-05T08:00:00+01:00','Sat 08:00','Sensor data streaming, Daphnet windows ready',['1.4','4.1','5.2']],
+['cp2','2026-12-05T11:00:00+01:00','Sat 11:00','Dummy TensorFlow Lite Micro model runs on the Nano ESP32. If the toolchain still fails at 12:00, switch to Edge Impulse.',['5.7']],
+['cp3','2026-12-05T13:00:00+01:00','Sat 13:00','Real ML model on the ESP32 drives the vibration cue. If camera pose isn\'t running, the camera becomes Plus only.',['5.5','1.14']],
+['cp4','2026-12-05T18:00:00+01:00','Sat 18:00','Full chain works once: leg to Pi dashboard to Uno alert',['2.5','6.5','2.6','1.10']],
+['cp5','2026-12-05T22:00:00+01:00','Sat 22:00','Feature freeze, internet-off test passed. Quiet hours 22:00 to 07:00.',['8.9']],
+['cp6','2026-12-06T12:00:00+01:00','Sun 12:00','Build freeze, hands off. 5 rehearsals done, backup video on two devices.',['8.4']],
+['cp7','2026-12-06T13:30:00+01:00','Sun 13:30','Demos until 15:00. Pitch: 5 minutes plus questions.',[]]];
+const TIER={C:'Core',P:'Plus',S:'Stretch'};
+let S;try{S=JSON.parse(document.getElementById('state').textContent)}catch(e){S={done:{},notes:{}}}
+S.done=S.done||{};S.notes=S.notes||{};S.cp=S.cp||{};
+let me='';try{me=localStorage.getItem('impl-name')||''}catch(e){}
+let tier='All',view='owner',hideDone=false,db=null,mode='loading',loadT=null,ro=false;
+const esc=v=>String(v).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const T=PH.flatMap((p,i)=>p.t.map(t=>({id:t[0],t:t[1],tier:t[2],own:t[3],steps:t[4],dw:t[5],ph:i})));
+const byId=Object.fromEntries(T.map(x=>[x.id,x]));
+const ORD={'5.7':[5,2.5],'3.7':[3,0],'7.6':[7,0],'7.5':[7,0.5]};const num=id=>ORD[id]||id.split('.').map(Number);
+const cmp=(a,b)=>{const x=num(a.id),y=num(b.id);return x[0]-y[0]||x[1]-y[1]};
+const hid=id=>'t'+id.replace('.','-');
+const tick='<svg viewBox="0 0 20 20" aria-hidden="true"><path d="M4 10.5l4 4 8-9" fill="none" stroke="#fff" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+const stampTxt=d=>d?('done'+(d.by?' by '+d.by:'')+(d.at?', '+d.at:'')):'';
+const cnt=list=>[list.filter(x=>S.done[x.id]).length,list.length];
+const taskHtml=(x,open)=>{const dn=S.done[x.id],show=(tier==='All'||TIER[x.tier]===tier)&&!(hideDone&&dn);
+ return '<div class="task'+(dn?' done':'')+(show?'':' hid')+'" id="'+hid(x.id)+'"><button type="button" class="ck" data-k="'+x.id+'" aria-pressed="'+(!!dn)+'" aria-label="Mark '+x.id+' done">'+tick+'</button><details'+(open?' open':'')+'><summary><span class="id">'+x.id+'</span><span class="tt">'+x.t+'</span><span class="tier '+x.tier+'">'+TIER[x.tier]+'</span><span class="tr">'+(view==='owner'?PH[x.ph].s:OWS[x.own])+'</span>'+(dn?'<span class="stamp">'+esc(stampTxt(dn))+'</span>':'')+'</summary><div class="body"><ol>'+x.steps.map(s=>'<li>'+s+'</li>').join('')+'</ol><p class="dw"><b>Done when:</b> '+x.dw+'</p><label class="nl" for="n'+hid(x.id)+'">Notes</label><textarea id="n'+hid(x.id)+'" data-n="'+x.id+'" placeholder="Readings, addresses, problems">'+esc(S.notes[x.id]||'')+'</textarea></div></details></div>'};
+const render=()=>{
+ const core=T.filter(x=>x.tier==='C'),[cd,cn]=cnt(core),[ad,an]=cnt(T),pct=Math.round(100*cd/cn);
+ const nowT=Date.now();let nextCp=CP.findIndex(c=>!S.cp[c[0]]&&Date.parse(c[1])>=nowT-3600e3);
+ let h='<header class="band"><div class="wrap"><div class="top"><div><h1>Implementation</h1><p class="lede">StepAhead proof-of-concept for KA:IGNITE. Three people work in parallel tracks against fixed checkpoints. Build Core first; Plus only when Core is green; Stretch lives on slides or is simulated and declared.</p></div>';
+ h+='<div><div class="big">'+pct+'%<small>Core: '+cd+' of '+cn+'</small></div><div class="meter"><i style="width:'+pct+'%"></i></div><p class="sub">All tasks: '+ad+' of '+an+' done</p></div></div>';
+ h+='<div class="cut"><b>Cut rule:</b> anything blocked for 45 minutes falls back to the simpler version.</div>';
+ h+='<ol class="cps">'+CP.map((c,i)=>{const d=S.cp[c[0]],late=!d&&Date.parse(c[1])<nowT;return '<li class="cpi'+(d?' ok':'')+(i===nextCp?' nx':'')+(late?' late':'')+'"><button type="button" class="cpk" data-c="'+c[0]+'" aria-pressed="'+(!!d)+'" aria-label="Mark checkpoint '+c[2]+' reached">'+tick+'</button><span class="ct">'+c[2]+'</span><span class="cx">'+c[3]+(c[4].length?' <span class="refs">'+c[4].map(r=>'<a href="#'+hid(r)+'">'+r+'</a>').join(' ')+'</span>':'')+(late?' <em class="lt">passed</em>':'')+'</span></li>'}).join('')+'</ol></div></header>';
+ h+='<div class="bar"><div class="wrap"><span class="grp" role="group" aria-label="View"><button type="button" class="chip" data-v="owner" aria-pressed="'+(view==='owner')+'">By owner</button><button type="button" class="chip" data-v="phase" aria-pressed="'+(view==='phase')+'">By phase</button></span><span class="grp" role="group" aria-label="Tier">'+['All','Core','Plus','Stretch'].map(t=>'<button type="button" class="chip" data-f="'+t+'" aria-pressed="'+(tier===t)+'">'+t+'</button>').join('')+'</span><button type="button" class="chip" id="hd" aria-pressed="'+hideDone+'">Hide done</button><label class="who" for="me">Your name <input id="me" value="'+esc(me)+'" autocomplete="name"></label><span class="sync" id="sync"></span></div></div><main class="band"><div class="wrap">';
+ const groups=view==='owner'?['P','A','M','T'].map(o=>({k:'own'+o,n:OWN[o],g:'',l:T.filter(x=>x.own===o).sort((a,b)=>(a.tier>b.tier?1:a.tier<b.tier?-1:0)||cmp(a,b))})):PH.map((p,i)=>({k:'ph'+(i+1),n:'Phase '+(i+1)+': '+p.n,g:p.g,l:T.filter(x=>x.ph===i).sort(cmp)}));
+ groups.forEach(gr=>{const[d,n]=cnt(gr.l);const nx=gr.l.find(x=>!S.done[x.id]&&x.tier==='C')||gr.l.find(x=>!S.done[x.id]);
+  h+='<section class="phase" id="'+gr.k+'"><div class="ph"><h2>'+gr.n+'</h2><span class="c">'+d+' of '+n+' done</span></div>'+(gr.g?'<p class="goal">'+gr.g+'</p>':'')+(nx?'<p class="goal">Up next: <a href="#'+hid(nx.id)+'">'+nx.id+' '+nx.t+'</a></p>':'');
+  gr.l.forEach(x=>{h+=taskHtml(x,nx&&x.id===nx.id)});h+='</section>'});
+ h+='<footer>StepAhead, KA:IGNITE 2026 Edge AI challenge. Team Wave: Piyush, Abhishek and Shubham.</footer></div></main>';
+ const op=[...document.querySelectorAll('details[open]')].map(d=>d.parentElement.id);const y=window.scrollY;const ae=document.activeElement,fn=ae&&ae.dataset&&ae.dataset.n?{k:ae.dataset.n,v:ae.value,s:ae.selectionStart,e:ae.selectionEnd}:null;
+ document.getElementById('root').innerHTML=h;
+ op.forEach(id=>{const d=document.querySelector('#'+id+' details');if(d)d.open=true});if(fn){const t=document.querySelector('[data-n="'+fn.k+'"]');if(t){t.value=fn.v;t.focus({preventScroll:true});try{t.setSelectionRange(fn.s,fn.e)}catch(x){}}}window.scrollTo(0,y);setSync()};
+const setSync=()=>{const e=document.getElementById('sync');if(!e)return;e.textContent=mode==='shared'?'Live: ticks and notes are shared with the whole team.':mode==='slow'?'Can’t reach the shared checklist yet. Showing what was last loaded.':mode==='local'?'Not connected: ticks and notes are saved in this browser only. Sign in to claude.ai to share them.':mode==='readonly'?'View only: ask Abhishek to invite you to this page as an Editor so your ticks are shared.':mode==='err'?'Could not save just now. Try again in a moment.':'Connecting to the shared checklist…'};
+const doc=()=>'<!DOCTYPE html>\n<html lang="en"><head>'+HEAD+'<style id="css">'+document.getElementById('css').textContent+'</style></head><body><div id="root"><div class="band"><div class="wrap"><h1>Implementation</h1><p class="lede">Loading the build checklist…</p></div></div></div><script type="application/json" id="state">'+JSON.stringify(S).replace(/</g,'\\u003c')+'<\/script><script id="app">'+document.getElementById('app').textContent+'<\/script></body></html>';
+const Q={};
+const put=(path,body)=>{if(mode==='local'){try{localStorage.setItem('impl-state',JSON.stringify(S))}catch(e){}return}
+ if(!db||ro)return;
+ Q[path]=(Q[path]||Promise.resolve()).then(()=>body?db.doc(path).set(body):db.doc(path).delete()).catch(err=>{const c=err&&err.code;if(c==='invalid_argument'||c==='not_granted'){ro=true;mode='readonly';render()}else{mode='err';setSync()}})};
+const now=()=>{const d=new Date();return d.toLocaleDateString(undefined,{weekday:'short'})+' '+d.toLocaleTimeString([],{hour:'2-digit',minute:'2-digit'})};
+const busy=()=>mode==='readonly'||mode==='loading'||mode==='slow';
+document.addEventListener('click',e=>{const c=e.target.closest('.ck');if(c){if(busy())return;const k=c.dataset.k;if(S.done[k])delete S.done[k];else S.done[k]={by:me.trim().slice(0,40),at:now()};render();put('ticks/'+k,S.done[k]||null);return}
+ const q=e.target.closest('.cpk');if(q){if(busy())return;const k=q.dataset.c;if(S.cp[k])delete S.cp[k];else S.cp[k]={by:me.trim().slice(0,40),at:now()};render();put('checkpoints/'+k,S.cp[k]||null);return}
+ const v=e.target.closest('[data-v]');if(v){view=v.dataset.v;render();return}
+ const f=e.target.closest('[data-f]');if(f){tier=f.dataset.f;render();return}
+ if(e.target.closest('#hd')){hideDone=!hideDone;render()}});
+document.addEventListener('change',e=>{const t=e.target;if(t.dataset&&t.dataset.n){if(busy())return;const v=t.value.slice(0,2000),k=t.dataset.n;if(v)S.notes[k]=v;else delete S.notes[k];put('notes/'+k,v?{text:v,by:me.trim().slice(0,40)}:null)}
+ if(t.id==='me'){me=t.value;try{localStorage.setItem('impl-name',me)}catch(x){}}});
+render();
+const fold=(snap,f)=>{const o={};snap.docs.forEach(d=>{const v=d.data();if(v)o[d.id]=f(v)});return o};
+const stp=v=>({by:String(v.by||'').slice(0,40),at:String(v.at||'').slice(0,40)});
+(async()=>{try{db=window.claude&&window.claude.use?await window.claude.use('db'):null}catch(e){db=null}
+ if(!db){mode='local';try{const L=JSON.parse(localStorage.getItem('impl-state')||'null');if(L&&L.done){S=L;S.cp=S.cp||{};S.notes=S.notes||{}}}catch(e){}render();return}
+ try{const u=await window.claude.use('user');const w=u?await u.can('data.write'):null;if(w===false)ro=true}catch(e){}
+ const got={};loadT=setTimeout(()=>{if(mode==='loading'){mode='slow';setSync()}},10000);
+ const sub=(col,key,f)=>db.collection(col).onSnapshot(s=>{S[key]=fold(s,f);if(!s.metadata.fromCache)got[col]=true;if(got.ticks&&got.notes&&got.checkpoints){clearTimeout(loadT);mode=ro?'readonly':'shared'}render()},err=>{clearTimeout(loadT);mode=ro?'readonly':'err';render()});
+ sub('ticks','done',stp);sub('notes','notes',v=>String(v.text||'').slice(0,2000));sub('checkpoints','cp',stp);
+})();
+}
+</script></body></html>
