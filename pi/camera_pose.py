@@ -44,6 +44,7 @@ class State(app_callback_class):
         self.state = "no_person"
         self.last_send = 0
         self.last_frame = 0
+        self.n_cb = self.n_view = self.n_people = 0; self.t_stats = time.time(); self.cb_ms = 0.0
         self.sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
         self.pending = None                 # (small RGB frame, state) for the writer thread
         self.ready = threading.Event()
@@ -85,6 +86,11 @@ def classify(s, now):
 def callback(element, buffer, s):
     if buffer is None: return
     now = time.time()
+    s.n_cb += 1
+    if now - s.t_stats >= 2:
+        dt = now - s.t_stats
+        print(f"[stats] pose {s.n_cb/dt:4.1f} fps | view {s.n_view/dt:3.1f} fps | person in {100*s.n_people/max(s.n_cb,1):3.0f}% | callback {s.cb_ms/max(s.n_cb,1):5.1f} ms | state {s.state}", flush=True)
+        s.n_cb = s.n_view = s.n_people = 0; s.cb_ms = 0.0; s.t_stats = now
     fmt, w, h = get_caps_from_pad(element.get_static_pad("src"))
     want_frame = now - s.last_frame > 1.0 / VIEW_FPS and s.pending is None and fmt and w and h
     frame = None
@@ -97,6 +103,7 @@ def callback(element, buffer, s):
     people = [d for d in roi.get_objects_typed(hailo.HAILO_DETECTION) if d.get_label() == "person"]
     main = max(people, key=lambda d: d.get_bbox().width() * d.get_bbox().height(), default=None)
     if main is not None:
+        s.n_people += 1
         lm = main.get_objects_typed(hailo.HAILO_LANDMARKS)
         if lm:
             b, pts = main.get_bbox(), lm[0].get_points()
@@ -112,10 +119,11 @@ def callback(element, buffer, s):
 
     if frame is not None:
         s.last_frame = now
-        s.pending = (frame, s.state); s.ready.set()
+        s.pending = (frame, s.state); s.ready.set(); s.n_view += 1
     if now - s.last_send > 0.25:
         s.last_send = now
         s.sock.sendto(json.dumps({"t": "VISION", "state": s.state, "speed": round(speed, 3)}).encode(), SERVER)
+    s.cb_ms += (time.time() - now) * 1000
 
 class HeadlessPoseApp(GStreamerPoseEstimationApp):
     """Same Hailo pose pipeline, but the video goes to a fakesink instead of a window.
