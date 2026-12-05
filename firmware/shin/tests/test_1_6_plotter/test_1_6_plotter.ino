@@ -3,7 +3,7 @@
 //   No. 29 LIS2DH accelerometer (SEN0224), I2C addr 0x18: SDA -> A4, SCL -> A5, VCC -> 3.3V, GND -> GND
 //   No. 9 Vibration motor module (DFR0440): signal -> D5 (PWM), VCC -> VBUS (5 V from USB), GND -> GND
 #include <Wire.h>
-const int MOTOR = D5, MOTOR_PWM = 160;
+const int MOTOR = D5, MOTOR_PWM = 255;
 const uint8_t ADDR = 0x18;
 uint32_t nextSample; unsigned long lastPulse = 0, phaseStart = 0; bool on = false;
 
