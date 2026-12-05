@@ -33,6 +33,8 @@ from baseline_fi import episodes, RESULTS as BASE_CSV
 
 MODELS = ML_DIR / "models"
 RESULTS = ML_DIR / "results" / "cnn_lopo.csv"
+CURVES_LOPO = ML_DIR / "results" / "cnn_lopo_curves.png"
+CURVES_FINAL = ML_DIR / "results" / "cnn_final_curves.png"
 SCALE_MG = 1000.0
 TRIGGER = 0.8
 SEED = 7
@@ -82,7 +84,9 @@ def build_model():
     return m
 
 
-def train(x, f, y, epochs, seed):
+def train(x, f, y, epochs, seed, val=None, tag=""):
+    """Returns (model, history). history: one dict per epoch with the training loss/AUC and,
+    when val=(x, f, y) is given (the held-out patient), its loss/AUC too. Printed as it goes."""
     tf.keras.utils.set_random_seed(seed)
     rng = np.random.default_rng(seed)
     n1 = max(1, int(y.sum()))
@@ -90,10 +94,47 @@ def train(x, f, y, epochs, seed):
     m = build_model()
     sched = tf.keras.optimizers.schedules.CosineDecay(1e-3, epochs * int(np.ceil(len(y) / 256)))
     m.optimizer.learning_rate = sched
+    hist = []
     for ep in range(epochs):
+        t0 = time.time()
         xa = augment(x, rng)
-        m.fit({"x": xa, "feat": f}, y, batch_size=256, epochs=1, class_weight=cw, verbose=0, shuffle=True)
-    return m
+        h = m.fit({"x": xa, "feat": f}, y, batch_size=256, epochs=1, class_weight=cw, verbose=0, shuffle=True)
+        row = dict(epoch=ep + 1, loss=h.history["loss"][0], auc=h.history["auc"][0])
+        msg = f"  {tag}epoch {ep + 1:2d}/{epochs}  loss {row['loss']:.4f}  auc {row['auc']:.4f}"
+        if val is not None and val[2].any():
+            vl, va = m.evaluate({"x": val[0], "feat": val[1]}, val[2], batch_size=2048, verbose=0)
+            row.update(val_loss=vl, val_auc=va)
+            msg += f"  | held-out patient: loss {vl:.4f}  auc {va:.4f}"
+        hist.append(row)
+        print(f"{msg}  ({time.time() - t0:.0f} s)", flush=True)
+    return m, hist
+
+
+def save_curves(hists, path, title):
+    """hists: {label: history}. One panel for loss, one for AUC; solid = training,
+    dashed = held-out patient."""
+    import matplotlib
+    matplotlib.use("Agg")
+    import matplotlib.pyplot as plt
+    fig, axs = plt.subplots(1, 2, figsize=(11, 4))
+    for i, (label, h) in enumerate(hists.items()):
+        c = plt.cm.tab10(i % 10)
+        ep = [r["epoch"] for r in h]
+        for ax, k in zip(axs, ("loss", "auc")):
+            ax.plot(ep, [r[k] for r in h], color=c, lw=1.8, label=f"{label} train")
+            if "val_" + k in h[0]:
+                ax.plot(ep, [r["val_" + k] for r in h], color=c, lw=1.8, ls="--", label=f"{label} held-out")
+    for ax, k in zip(axs, ("Loss (weighted binary cross-entropy)", "AUC")):
+        ax.set_title(k)
+        ax.set_xlabel("epoch")
+        ax.grid(alpha=.3)
+    axs[1].legend(fontsize=7, ncol=2 if len(hists) > 3 else 1)
+    fig.suptitle(title)
+    fig.tight_layout()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    fig.savefig(path, dpi=120)
+    plt.close(fig)
+    print(f"Saved training curves: {path}")
 
 
 def predict(m, x, f):
@@ -125,23 +166,34 @@ def score(d, te, p, th):
             sum(x == 0 for x in delays))
 
 
+HEAD = "subj   th    sens  spec  delay  found  on@0 |  @0.8: sens  spec  delay   (fold time)"
+
+
 def lopo(d, x, F, folds, epochs):
-    rows = []
-    print("subj   th    sens  spec  delay  found  on@0 |  @0.8: sens  spec  delay   (fold time)")
+    rows, hists = [], {}
     for k in folds:
         t0 = time.time()
         te = d["subject"] == k
         tr = ~te
         mu, sd = F[tr].mean(0), F[tr].std(0) + 1e-6
-        m = train(x[tr], (F[tr] - mu) / sd, d["y"][tr], epochs, SEED + k)
+        print(f"\nFold: patient S{k:02d} held out, training on the other {len(np.unique(d['subject'][tr]))}", flush=True)
+        # the held-out curves are for watching only: nothing (epochs, threshold) is picked from them
+        m, hists[f"S{k:02d}"] = train(x[tr], (F[tr] - mu) / sd, d["y"][tr], epochs, SEED + k,
+                                      val=(x[te], (F[te] - mu) / sd, d["y"][te]))
         p_tr = predict(m, x[tr], (F[tr] - mu) / sd)
         th = best_threshold(p_tr, d["y"][tr])
         p = predict(m, x[te], (F[te] - mu) / sd)
         a = score(d, te, p, th)
         b = score(d, te, p, TRIGGER)
         rows.append((k, th, *a, *b[:3]))
+        print(HEAD)
         print(f" S{k:02d}  {th:.2f}  {a[0]:5.2f} {a[1]:5.2f} {a[2]:5.2f}  {a[3]:3d}/{a[4]:<3d} {a[5]:3d}  |"
               f"        {b[0]:5.2f} {b[1]:5.2f} {b[2]:5.2f}   ({time.time() - t0:.0f} s)", flush=True)
+    print("\nAll folds\n" + HEAD)
+    for r in rows:
+        print(f" S{r[0]:02d}  {r[1]:.2f}  {r[2]:5.2f} {r[3]:5.2f} {r[4]:5.2f}  {r[5]:3d}/{r[6]:<3d} {r[7]:3d}  |"
+              f"        {r[8]:5.2f} {r[9]:5.2f} {r[10]:5.2f}")
+    save_curves(hists, CURVES_LOPO, "1D-CNN, leave-one-patient-out: training (solid) vs held-out patient (dashed)")
     return rows
 
 
@@ -172,7 +224,8 @@ def save_rows(rows):
 def final(d, x, F, epochs):
     print("\nTraining the final model on all 10 patients ...", flush=True)
     mu, sd = F.mean(0), F.std(0) + 1e-6
-    m = train(x, (F - mu) / sd, d["y"], epochs, SEED)
+    m, hist = train(x, (F - mu) / sd, d["y"], epochs, SEED)
+    save_curves({"final": hist}, CURVES_FINAL, "1D-CNN final model, all 10 Daphnet patients (training only)")
     th = best_threshold(predict(m, x, (F - mu) / sd), d["y"])
     MODELS.mkdir(parents=True, exist_ok=True)
     m.save(MODELS / "fog_cnn.keras")

@@ -23,6 +23,10 @@ CFG = MODELS / "fog_cnn_config.json"
 TFLITE = MODELS / "fog_cnn_int8.tflite"
 HEADER = MODELS / "fog_model_data.h"
 REP_N = 1000
+# Calibrate the x input on +-4 g, not on the rare +-30 g spikes in Daphnet: otherwise the
+# int8 step is ~194 mg and freeze sensitivity drops 6-8 points. 99.99% of samples are inside;
+# anything beyond saturates at the int8 limit (the firmware should clamp the same way).
+X_CLIP_G = 4.0
 
 
 def main():
@@ -40,7 +44,7 @@ def main():
 
     def rep():
         for i in idx:
-            yield {"x": x[i:i + 1], "feat": f[i:i + 1]}
+            yield {"x": np.clip(x[i:i + 1], -X_CLIP_G, X_CLIP_G), "feat": f[i:i + 1]}
 
     conv = tf.lite.TFLiteConverter.from_keras_model(model)
     conv.optimizations = [tf.lite.Optimize.DEFAULT]
@@ -63,7 +67,9 @@ def main():
         s, z = t["quantization"]
         return np.clip(np.round(a / s + z), -128, 127).astype(np.int8)
 
-    test = rng.choice(len(y), 5000, replace=False)
+    # balanced test set: overall accuracy alone hides a drop on the rare freeze windows
+    test = np.concatenate([rng.choice(np.flatnonzero(y == 0), 2500, replace=False),
+                           rng.choice(np.flatnonzero(y == 1), 2500, replace=False)])
     p8 = np.empty(len(test), np.float32)
     for j, i in enumerate(test):
         it.set_tensor(in_x["index"], q(x[i:i + 1], in_x))
@@ -73,8 +79,12 @@ def main():
         p8[j] = (it.get_tensor(out["index"]).astype(np.float32).ravel()[0] - z) * s
     pf = model.predict({"x": x[test], "feat": f[test]}, batch_size=2048, verbose=0).ravel()
     th = cfg["train_threshold"]
-    acc_f = ((pf > th) == y[test]).mean()
-    acc_8 = ((p8 > th) == y[test]).mean()
+    yt = y[test]
+    rep_rows = []
+    for name, p in (("float", pf), ("int8", p8)):
+        for t in (th, cfg["trigger_on"]):
+            fl = p > t
+            rep_rows.append((name, t, fl[yt == 1].mean(), 1 - fl[yt == 0].mean()))
     agree = ((pf > th) == (p8 > th)).mean()
 
     # --- C header ---
@@ -88,13 +98,18 @@ def main():
     cfg["int8"] = dict(file=TFLITE.name, bytes=len(blob),
                        x_scale=in_x["quantization"][0], x_zero_point=int(in_x["quantization"][1]),
                        feat_scale=in_f["quantization"][0], feat_zero_point=int(in_f["quantization"][1]),
-                       out_scale=out["quantization"][0], out_zero_point=int(out["quantization"][1]),
+                       x_clip_g=X_CLIP_G, out_scale=out["quantization"][0], out_zero_point=int(out["quantization"][1]),
                        x_input_index=int(in_x["index"]), feat_input_index=int(in_f["index"]))
     CFG.write_text(json.dumps(cfg, indent=2))
 
     print(f"int8 model: {len(blob) / 1024:.1f} KB  ({'OK' if len(blob) < 50 * 1024 else 'OVER'} the 50 KB budget)")
-    print(f"accuracy on 5000 Daphnet windows at threshold {th:.2f}: float {acc_f:.4f}  int8 {acc_8:.4f}  "
-          f"(loss {100 * (acc_f - acc_8):.2f} points)  decisions agree {100 * agree:.1f}%")
+    print(f"input x step {in_x['quantization'][0] * 1000:.1f} mg (calibrated on +-{X_CLIP_G:.0f} g)")
+    print("2500 freeze + 2500 no-freeze Daphnet windows (training data, so this checks int8 vs float, not accuracy):")
+    for name, t, se, sp in rep_rows:
+        print(f"  {name:5s} threshold {t:.2f}: sensitivity {se:.3f}  specificity {sp:.3f}")
+    worst = max(abs(a[2] - b[2]) for a, b in zip(rep_rows[:2], rep_rows[2:]))
+    print(f"  largest sensitivity change {100 * worst:.1f} points ({'OK' if worst < 0.02 else 'OVER'} the 2-point limit); "
+          f"decisions agree {100 * agree:.1f}%")
     print(f"max |p_float - p_int8| = {np.abs(pf - p8).max():.3f}")
     print(f"Saved {TFLITE}, {HEADER}, updated {CFG.name}")
 

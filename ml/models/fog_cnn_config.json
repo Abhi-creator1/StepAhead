@@ -1,0 +1,63 @@
+{
+  "input_x": {
+    "shape": [
+      128,
+      3
+    ],
+    "axes": [
+      "fwd",
+      "vert",
+      "lat"
+    ],
+    "units": "mg",
+    "preprocess": "subtract per-axis window mean, divide by 1000"
+  },
+  "input_feat": {
+    "order": [
+      "fi_fwd",
+      "fi_vert",
+      "fi_lat",
+      "logpow_fwd",
+      "logpow_vert",
+      "logpow_lat"
+    ],
+    "definition": "ml/features.py",
+    "mean": [
+      0.06014399975538254,
+      -0.004408000037074089,
+      0.30649998784065247,
+      5.360179901123047,
+      5.131886005401611,
+      5.091526031494141
+    ],
+    "std": [
+      1.002450942993164,
+      1.1854619979858398,
+      0.9518600106239319,
+      1.9574999809265137,
+      1.8772039413452148,
+      1.6473180055618286
+    ]
+  },
+  "fs_hz": 64,
+  "hop_samples": 16,
+  "train_threshold": 0.5599999999999999,
+  "trigger_on": 0.8,
+  "trigger_off": 0.3,
+  "params": 9617,
+  "epochs": 15,
+  "data": "Daphnet, all 10 patients",
+  "int8": {
+    "file": "fog_cnn_int8.tflite",
+    "bytes": 22312,
+    "x_scale": 0.0313725508749485,
+    "x_zero_point": -1,
+    "feat_scale": 0.04676070064306259,
+    "feat_zero_point": 16,
+    "x_clip_g": 4.0,
+    "out_scale": 0.00390625,
+    "out_zero_point": -128,
+    "x_input_index": 1,
+    "feat_input_index": 0
+  }
+}
