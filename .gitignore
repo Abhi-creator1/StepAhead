@@ -32,3 +32,6 @@ build/
 Thumbs.db
 desktop.ini
 *.swp
+
+# Wi-Fi passwords and IPs for the Arduino sketches - never commit
+secrets.h
