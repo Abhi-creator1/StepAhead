@@ -1,0 +1,14 @@
+[Unit]
+Description=StepAhead Pi server (UDP from shin node, Uno base, dashboard on :8000)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=wave
+WorkingDirectory=/home/wave/StepAhead
+ExecStart=/usr/bin/python3 /home/wave/StepAhead/pi/stepahead_server.py
+Restart=always
+RestartSec=2
+
+[Install]
+WantedBy=multi-user.target
