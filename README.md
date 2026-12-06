@@ -36,7 +36,7 @@ In one weekend we designed, printed, wired, trained and connected a three-part e
 
 - We **3D-printed a calf pod** that holds the Nano ESP32, accelerometer and vibration motor, and a **camera stand** for the Pi.
 - We **wrote the shin firmware** that detects freezes on the device and cues within a second.
-- We **trained and quantised a TinyML model** on real patient data and ran it on the Nano.
+- We **trained a CNN on real patient data, quantised it to int8 and deployed it on the Nano** as an edge AI model.
 - We **built the Pi side**: Wi-Fi hotspot, pose model on the Hailo-8, leg + camera fusion, threshold personalisation and an offline dashboard.
 - We **built a base station** with an LCD, metronome and a false-alarm button.
 
@@ -46,18 +46,38 @@ In one weekend we designed, printed, wired, trained and connected a three-part e
 | **The brain** (home station) | Raspberry Pi 5 + AI HAT (Hailo-8, 26 TOPS) + Camera Module 3 | Runs its own Wi-Fi hotspot, receives the shin's data, runs **AI #2, a pose model on the Hailo-8**, to check whether the person is really stuck, cancels false alarms, logs episodes, **personalises the shin's threshold**, serves an offline dashboard. |
 | **The alarm** (base station) | Arduino Uno R4 + 16x2 RGB LCD + speaker + button | Shows the alert, plays a metronome, and has a **"false alarm" button** that labels the episode. |
 
+```mermaid
+flowchart LR
+    subgraph SHIN["Shin pod: Nano ESP32 (AI 1, on the body)"]
+        direction TB
+        A["Accelerometer<br/>3 axes, 64 Hz"] --> B["int8 1D-CNN<br/>22 KB, 18 ms per window"]
+        B --> C{"Freeze?"}
+        C -- yes --> D["Vibration cue<br/>102 beats/min"]
+    end
+
+    subgraph PI["Home station: Pi 5 + Hailo-8 (AI 2)"]
+        direction TB
+        E["Camera Module 3"] --> F["YOLOv8 pose<br/>on the Hailo-8 NPU"]
+        F --> G{"Hips stuck?"}
+        G -- yes --> H["Confirmed freeze<br/>episode log + dashboard"]
+        G -- "no, still walking" --> X["Cancel false alarm"]
+        H --> P["Personalised<br/>threshold"]
+    end
+
+    subgraph BASE["Base station: Uno R4"]
+        direction TB
+        J["Red LCD alert<br/>+ metronome"]
+        K["False-alarm<br/>button"]
+    end
+
+    C -- "FREEZE_START<br/>(UDP over Pi hotspot)" --> G
+    X -- CANCEL --> D
+    P -- THRESHOLD --> B
+    H -- ALERT --> J
+    K -- "label" --> P
 ```
- Shin pod (Nano ESP32)                 Raspberry Pi 5 + Hailo-8 + camera                Uno R4 base
- ┌───────────────────────┐   UDP/JSON  ┌────────────────────────────────────┐  USB serial ┌──────────────┐
- │ LIS2DH, 64 Hz         │────────────►│ stepahead_server.py                │────────────►│ LCD + buzzer │
- │ 2 s window / 0.25 s   │  STATUS 4/s │  · fusion: leg alarm + camera      │ ALERT/CLEAR │ metronome    │
- │ int8 1D-CNN (TFLM)    │  FREEZE_*   │  · episode log, threshold tuning   │◄────────────│ false-alarm  │
- │ → vibration cue <1 s  │◄────────────│  · offline dashboard :8000         │ LABEL       │ button       │
- └───────────────────────┘ CANCEL /    │ camera_pose.py (YOLOv8m-pose on    │             └──────────────┘
-                           THRESHOLD   │  Hailo-8): is the person walking?  │
-                                       └────────────────────────────────────┘
-          All on the Pi's own Wi-Fi hotspot. No internet, no cloud, no CDN.
-```
+
+<p align="center"><em>Everything runs on the Pi's own Wi-Fi hotspot: no internet, no cloud. Outdoors, the shin pod works alone.</em></p>
 
 ### How the pieces work together
 
@@ -68,7 +88,8 @@ In one weekend we designed, printed, wired, trained and connected a three-part e
 
 ### Why edge AI
 
-- **Two AI models, both on the edge:** a TinyML CNN on a microcontroller on the leg, and a pose model on the Hailo-8 NPU at home. No inference leaves the devices.
+- **Embodied AI:** StepAhead senses the body (leg motion and posture) and acts on it physically, with a vibration cue the person can feel, in a closed loop of under a second.
+- **Two AI models, both on the edge:** a CNN on a microcontroller on the leg, and a pose model on the Hailo-8 NPU at home. No inference leaves the devices.
 - **Latency:** the cue must start in about 1 s; a round trip to a server is not acceptable.
 - **Works anywhere:** no network on a walk outside; the shin node needs nothing else.
 - **Privacy:** camera frames stay in memory on the Pi and are never saved or sent anywhere. Only events and numbers are logged.
@@ -113,7 +134,7 @@ In one weekend we designed, printed, wired, trained and connected a three-part e
 
 Pin tables for every part: [`firmware/WIRING.md`](firmware/WIRING.md). Printed on a Prusa CORE One L; slicer files (`.3mf`, `.bgcode`) are in `assets/`.
 
-## The ML
+## The edge AI models
 
 **Data.** [Daphnet Freezing of Gait](https://archive.ics.uci.edu/dataset/245/daphnet+freezing+of+gait) (10 Parkinson's patients, shank accelerometer). We resampled to 64 Hz and cut 2 s windows with a 0.25 s hop: **71,055 windows, 6,870 freeze (9.7%)**.
 
@@ -121,9 +142,9 @@ Pin tables for every part: [`firmware/WIRING.md`](firmware/WIRING.md). Printed o
 
 **Baseline: freeze index** (Moore et al., 2008), thresholds learned on 9 patients and tested on the 10th: mean **sensitivity 0.85, specificity 0.73** ([`ml/results/baseline_fi.csv`](ml/results/baseline_fi.csv)).
 
-**TinyML model: 1D-CNN**, 3 conv layers (16/32/32 filters) + global average pooling + dense, with the freeze index as an extra input. 9,617 parameters, **int8-quantised to 22 KB**. **Runs live on the Nano ESP32** in the demo firmware (`firmware/shin/shin_ml`) with TensorFlow Lite Micro: **18 ms per inference** (a window arrives every 250 ms), 7.7 KB tensor arena, outputs matching the laptop (e.g. 5 Hz tremble window: laptop p = 0.988, Nano p = 0.977). Details: [`docs/ml-on-nano.md`](docs/ml-on-nano.md), [`ml/models/fog_cnn_config.json`](ml/models/fog_cnn_config.json).
+**AI #1, on the shin: 1D-CNN**, 3 conv layers (16/32/32 filters) + global average pooling + dense, with the freeze index as an extra input. 9,617 parameters, **int8-quantised to 22 KB**. **Runs live on the Nano ESP32** in the demo firmware (`firmware/shin/shin_ml`) with TensorFlow Lite Micro: **18 ms per inference** (a window arrives every 250 ms), 7.7 KB tensor arena, outputs matching the laptop (e.g. 5 Hz tremble window: laptop p = 0.988, Nano p = 0.977). Details: [`docs/ml-on-nano.md`](docs/ml-on-nano.md), [`ml/models/fog_cnn_config.json`](ml/models/fog_cnn_config.json).
 
-**Vision on the Hailo-8.** YOLOv8m-pose through the Hailo pipeline. Calibrated on our walkway (3 m tape test, confirmed by timed walks). Finding: at 3 to 4 m the pose model **cannot** see small leg trembles, so trembling is the shin's job and the camera judges only *hip progress* (walking vs. stuck). Walking toward/away from the camera is detected from the body's size change, and a 1 s hold stops turns from counting as freezes.
+**AI #2, at home: pose estimation on the Hailo-8.** YOLOv8m-pose through the Hailo pipeline. Calibrated on our walkway (3 m tape test, confirmed by timed walks). Finding: at 3 to 4 m the pose model **cannot** see small leg trembles, so trembling is the shin's job and the camera judges only *hip progress* (walking vs. stuck). Walking toward/away from the camera is detected from the body's size change, and a 1 s hold stops turns from counting as freezes.
 
 ![1D-CNN training curves](ml/results/cnn_final_curves.png)
 
@@ -135,7 +156,7 @@ As required by the hackathon rules:
 |---|---|
 | Shin node: accelerometer, int8 CNN freeze detection on the ESP32, vibration cue, Wi-Fi link to the Pi | **Real**, running live on the Nano ESP32 in the 3D-printed pod throughout the demo (`firmware/shin/shin_ml`) |
 | Freezes in the demo | **Mimicked** by healthy team members (trembling in place). We had no patients and no clinical testing. |
-| ML training data | **Public dataset** (Daphnet, 10 patients), not our own recordings. |
+| CNN training data | **Public dataset** (Daphnet, 10 patients), not our own recordings. |
 | Camera pose on the Hailo-8, fusion and cancel/confirm logic, episode log, dashboard, Uno base station | **Real**, running live and offline |
 | Threshold personalisation | **Real code**, mainly tested with `pi/fake_shin.py`, a simulated shin node that sends strong and weak freezes. A few labels from live tests. |
 | Not built | Clinical validation, outdoor phone app, long battery life. The 1.8" TFT display was tried and parked. |
@@ -154,9 +175,9 @@ pi/
   camera_pose.py         Hailo-8 pose model → walking / stopped / freeze
   fake_shin.py           simulated shin node for testing
   system/                systemd units (server and camera start at boot)
-ml/                      Daphnet preparation, freeze-index baseline, 1D-CNN training, int8 quantisation
+ml/                      CNN pipeline: Daphnet preparation, freeze-index baseline, 1D-CNN training, int8 quantisation
 assets/                  3D-printable shin pod and camera stand (STL, STEP, 3MF)
-docs/                    protocol, shin assembly, ML-on-Nano notes, ML explainer
+docs/                    protocol, shin assembly, CNN-on-Nano notes, model explainer
 ```
 
 <p align="center">
@@ -182,7 +203,7 @@ python ~/StepAhead/pi/camera_pose.py --input rpi
 ```
 Both services can start at boot with the units in `pi/system/`. Message formats: [`docs/protocol.md`](docs/protocol.md).
 
-**ML** (Python 3.12/3.13): see [`ml/README.md`](ml/README.md). `prepare_daphnet.py` → `baseline_fi.py` → `train_cnn.py` → `quantize.py`.
+**CNN training** (Python 3.12/3.13): see [`ml/README.md`](ml/README.md). `prepare_daphnet.py` → `baseline_fi.py` → `train_cnn.py` → `quantize.py`.
 
 ## Built on
 
