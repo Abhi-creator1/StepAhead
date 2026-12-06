@@ -1,8 +1,12 @@
 # StepAhead
 
+### *The feet may freeze. The journey doesn't have to.*
+
 **Detecting freezing of gait in Parkinson's disease on the edge, and cueing the next step in under a second, with no internet.**
 
 KA:IGNITE 2026 hackathon · Track: **Edge AI** · Team **Wave**
+
+**Team:** Piyush Gawhale (shin node firmware and electronics, Uno base station, on-device CNN) · Abhishek Thakur (Raspberry Pi, camera pose, fusion, dashboard) · Shubham Tangadpalliwar (CNN training and quantisation)
 
 > ### ▶ Demo video (2 min): **[YOUTUBE_LINK_HERE](YOUTUBE_LINK_HERE)**
 
@@ -12,7 +16,7 @@ KA:IGNITE 2026 hackathon · Track: **Edge AI** · Team **Wave**
 </p>
 <p align="center"><em>Left: the Pi's offline dashboard during a live test (2x speed). A mimicked freeze makes the leg probability jump, the shin starts cueing, the Hailo pose model sees the hips stop, and the episode is logged as leg + camera. Right: the walking test with the shin pod (3x speed).</em></p>
 
-> Proof-of-concept built in one weekend. **Not a medical device.** All freezes in the demo are mimicked by team members (see [What is real and what is simulated](#what-is-real-and-what-is-simulated)).
+> Proof of concept built in one weekend. All freezes in the demo are mimicked by team members (see [What is real and what is simulated](#what-is-real-and-what-is-simulated)).
 
 <p align="center">
   <img src="demos/StepAhead_shin_%20%281%29.jpeg" alt="Shin pod strapped to the calf" height="300">
@@ -81,7 +85,7 @@ flowchart LR
 
 ### How the pieces work together
 
-1. **Detect on the leg (AI #1).** Every 0.25 s the shin node feeds the last 2 s of 3-axis acceleration into a 22 KB int8 CNN running on the ESP32 (18 ms per inference). Alongside the raw signal, the model gets the *freeze index* per axis: the energy in the "trembling" band (3 to 8 Hz) typical of a freeze, compared with the walking band (0.5 to 3 Hz). When the freeze probability is over the threshold in two windows in a row, the cue starts.
+1. **Detect on the leg (AI #1).** Every 0.25 s the shin node feeds the last 2 s of 3-axis acceleration into a 22 KB int8 CNN running on the ESP32 (18 ms per inference). Alongside the raw signal, the model gets the *freeze index* per axis: the energy in the "trembling" band (3 to 8 Hz) typical of a freeze, compared with the walking band (0.5 to 3 Hz). When the freeze probability is over the threshold (0.8 by default) in two windows in a row, the cue starts; it stops once the probability stays below 0.3 for 1 s, or when the Pi sends `CANCEL`.
 2. **Cue immediately.** The vibration motor pulses at 102 per minute against the calf, and the Uno base plays the same rhythm. Outdoors the shin node works completely alone.
 3. **Confirm with the camera (indoors, AI #2).** One second after a leg alarm, the Pi checks the Hailo pose model: if the hips are still moving forward, the person is walking and the alarm is cancelled ("camera: still walking"); if the hips are stuck, the episode is confirmed as *leg + camera*.
 4. **Learn the person.** Confirmed freezes, missed freezes, false-alarm button presses and stretches of normal walking become labels. The Pi picks the threshold that best separates this person's freezes from their normal walking and sends it to the shin node (`THRESHOLD`). The leg model gets better for the person who wears it, and keeps that threshold when it leaves the house.
@@ -148,6 +152,18 @@ Pin tables for every part: [`firmware/WIRING.md`](firmware/WIRING.md). Printed o
 
 ![1D-CNN training curves](ml/results/cnn_final_curves.png)
 
+## Results from our tests
+
+All measured on our hardware during the weekend, with team members mimicking freezes.
+
+| Test | Result |
+|---|---|
+| CNN on the Nano ESP32 vs. the laptop | Same outputs on test windows (5 Hz tremble: laptop p = 0.988, Nano p = 0.977; standing: 0.020 vs 0.043; walking: 0.000 vs 0.000). Features computed on the Nano are identical to `ml/features.py`. |
+| Inference on the Nano ESP32 | **18 ms** per window, model 22 KB, tensor arena 7.7 KB; a new window every 250 ms |
+| Pod worn on the shin, `shin_ml` live (2 min run) | Standing and normal walking: freeze probability about 0, **no cue**. Trembling in place: probability above 0.8, **8 cue episodes with motor buzz** across the trembling bouts. Single spikes did not trigger a cue (2-window rule). |
+| Leg → Pi → Uno alert, internet off | Full chain works on the Pi's own hotspot with all other networks off |
+| Shin node on a power bank (Wi-Fi on, motor pulsing) | About 26 min without a reset or power bank shut-off |
+
 ## What is real and what is simulated
 
 As required by the hackathon rules:
@@ -189,7 +205,9 @@ More demo clips and photos: [`demos/`](demos/).
 
 ## Run it
 
-**Shin node** (Arduino IDE, board "Arduino Nano ESP32"): install the **Chirale_TensorFlowLite** library, copy `firmware/shin/shin_ml/secrets.example.h` to `secrets.h`, fill in the hotspot name, password and Pi IP (`10.42.0.1`), upload `shin_ml`. (`shin_main` is the fallback without the model.) Wiring: [`firmware/WIRING.md`](firmware/WIRING.md), assembly: [`docs/shin-assembly.md`](docs/shin-assembly.md).
+**Shin node** (Arduino IDE, board "Arduino Nano ESP32"): install the **Chirale_TensorFlowLite** library, copy `firmware/shin/shin_ml/secrets.example.h` to `secrets.h`, fill in the hotspot name, password and Pi IP (`10.42.0.1`), upload `shin_ml`. (`shin_main` is the fallback without the model; `shin_ml` also falls back to the freeze index by itself if the model fails to load.) `secrets.h` is git-ignored, so the hotspot password never lands in the repo.
+
+**Wear the pod the same way every time.** The sensor axes were mapped on the shin (forward = +Z, vertical = +X, lateral = +Y, see [`ml/axis_map.py`](ml/axis_map.py)); turning the pod changes what the model sees. Wiring: [`firmware/WIRING.md`](firmware/WIRING.md), assembly: [`docs/shin-assembly.md`](docs/shin-assembly.md).
 
 **Base station:** upload `firmware/base/base_1_10_uno` to the Uno R4 and plug it into the Pi by USB.
 
@@ -214,3 +232,7 @@ We built StepAhead on top of these, and credit them as the hackathon rules ask:
 - **YOLOv8m-pose** (Ultralytics) on the Hailo-8 via Hailo's Model Zoo and [hailo-apps](https://github.com/hailo-ai/hailo-apps); our camera script builds on its pose-estimation example.
 - TensorFlow / TensorFlow Lite Micro, Arduino cores, DFRobot LCD library, NumPy, SciPy, pandas, scikit-learn, Flask, OpenCV.
 - Parts of the code and documentation were written with AI assistance (Claude).
+
+---
+
+<p align="center"><b><i>Because sometimes, all they need is a step ahead.</i></b></p>
