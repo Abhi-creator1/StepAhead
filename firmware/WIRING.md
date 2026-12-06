@@ -45,6 +45,6 @@ The shin node is now assembled in the 3D-printed pod with this same wiring: see 
 | `shin/tests/test_1_15_powerbank` | Nano ESP32 | 1.15 power bank test v3 (use this one) |
 | `shin/tests/test_1_15_powerbank_early` | Nano ESP32 | earlier 1.15 version |
 
-## Not yet in use
+## Not in use: 1.8" TFT display (task 1.16, parked)
 
-Joy-IT RB-TFT1.8 display (ST7735R, 128x160, SPI, **3.3 V only**): task 1.16, parked. Needs a level shifter on the UNO R4.
+Joy-IT RB-TFT1.8 (ST7735R, 128x160, **3.3 V logic**). Tried on the UNO R4 on Sun 6 Dec with 1 kOhm series resistors in SCL, SDA, DC, CS (VCC and RES on 3.3V): backlight on, but the screen stayed white, also with software SPI and with all 24 pin orders (`base/tests/test_tft_find_pins`). Not yet tried: VCC on 5V (the board has its own regulator), 1k/2k dividers instead of series resistors, or the display on a 3.3 V board. Never connect its signal pins directly to the 5 V UNO. Firmware for it: `base/base_tft` (same serial commands as `base_1_10_uno`). The base station uses the 16x2 RGB LCD.
