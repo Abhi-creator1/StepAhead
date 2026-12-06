@@ -52,3 +52,7 @@ demos/*.mkv
 demos/*.mp3
 demos/*.wav
 demos/*.m4a
+
+# Local agent instructions - keep out of the repo
+AGENTS.md
+CLAUDE.md
