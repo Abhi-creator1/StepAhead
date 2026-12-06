@@ -14,14 +14,14 @@ from flask import Flask, jsonify, Response
 
 UDP_PORT, ESP_CMD_PORT, WEB_PORT, VISION_PORT = 5005, 5006, 8000, 5007
 FRAME_PATH = "/dev/shm/stepahead_cam.jpg"   # written by pi/camera_pose.py
-FUSION = True                                 # 6.3: camera cancels calm stops, confirms freezes, cues no-movement freezes
+FUSION = True                                 # 6.3: camera cancels leg alarms while the person keeps walking, confirms when hips are stuck
 UNO_PORT, BPM = "/dev/ttyACM0", 102
 CSV_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "episodes.csv")
 
 lock = threading.Lock()
 S = {"last_rx": 0.0, "esp_ip": None, "p": 0.0, "fi": None, "batt": None, "seq": None,
      "received": 0, "lost": 0, "freezing": False, "uno": False, "threshold": 0.8,
-     "vision": "off", "vision_t": 0.0, "vfreeze_since": None, "last_cue_on": 0.0}
+     "vision": "off", "vision_t": 0.0, "vinfo": {}, "vfreeze_since": None, "last_cue_on": 0.0}
 hist = deque(maxlen=60 * 4)          # 60 s of STATUS at 4 Hz: (time, p)
 episodes = []                        # dicts: start, end, duration, source, cancelled
 seen = deque(maxlen=200)
@@ -47,16 +47,25 @@ def stamp(): return time.strftime("%H:%M:%S")
 
 def vision_fresh(): return time.time() - S["vision_t"] < 1.5
 
+def check_still_walking(i):
+    """Leg alarm, but 1 s later the camera still sees the person walking on: it was not a freeze."""
+    time.sleep(1.0)
+    if vision_fresh() and S["vision"] == "walking" and S["freezing"] and len(episodes) - 1 == i:
+        cancel_last("yes (camera: still walking)")
+    elif vision_fresh() and S["vision"] != "walking" and episodes[i]["source"] == "leg":
+        episodes[i]["source"] = "leg+camera"; save_csv()
+
 def on_event(kind, msg):
     if kind == "FREEZE_START" and not S["freezing"]:
         S["freezing"] = True
         cam_cued = time.time() - S["last_cue_on"] < 3
         v = S["vision"] if vision_fresh() else "off"
-        src = "camera" if cam_cued else ("leg+camera" if v == "freeze" else "leg")
+        # The camera can't see a small tremble, but it reliably sees whether the hips still move forward.
+        src = "camera" if cam_cued else ("leg+camera" if v in ("freeze", "calm_stop", "standing") else "leg")
         episodes.append({"start": stamp(), "t0": time.time(), "end": None, "duration": None, "source": src, "cancelled": "no"})
         uno_send(f"ALERT,{BPM}")
-        if FUSION and not cam_cued and v in ("calm_stop", "standing"):     # leg alarm + calm stop on camera
-            threading.Thread(target=cancel_last, args=("yes (camera: calm stop)",), daemon=True).start()
+        if FUSION and not cam_cued and v != "off":
+            threading.Thread(target=check_still_walking, args=(len(episodes) - 1,), daemon=True).start()
     elif kind == "FREEZE_END" and S["freezing"]:
         S["freezing"] = False
         e = episodes[-1]; e["end"] = stamp(); e["duration"] = round(time.time() - e["t0"], 1)
@@ -99,6 +108,7 @@ def vision_loop():
         now = time.time()
         with lock:
             S["vision"], S["vision_t"] = msg.get("state", "off"), now
+            S["vinfo"] = {k: msg.get(k) for k in ("speed_ms", "cadence", "legs")}
             if S["vision"] == "freeze":
                 S["vfreeze_since"] = S["vfreeze_since"] or now
                 if episodes and S["freezing"] and episodes[-1]["source"] == "leg": episodes[-1]["source"] = "leg+camera"; save_csv()
@@ -127,7 +137,7 @@ def api_state():
     now = time.time()
     with lock:
         total = S["received"] + S["lost"]
-        return jsonify(vision=S["vision"] if vision_fresh() else "off", fusion=FUSION, link=(now - S["last_rx"]) < 1.5, p=S["p"], fi=S["fi"], batt=S["batt"],
+        return jsonify(vision=S["vision"] if vision_fresh() else "off", vinfo=S["vinfo"] if vision_fresh() else {}, fusion=FUSION, link=(now - S["last_rx"]) < 1.5, p=S["p"], fi=S["fi"], batt=S["batt"],
                        freezing=S["freezing"], uno=S["uno"], threshold=S["threshold"],
                        loss=round(100 * S["lost"] / total, 2) if total else 0,
                        hist=[[round(t - now, 2), p] for t, p in hist],
@@ -173,7 +183,7 @@ button{font:700 15px system-ui;padding:8px 16px;border-radius:8px;border:2px sol
 <h2>Episodes <span id="n" class="mute"></span></h2>
 <table><thead><tr><th>Start</th><th>End</th><th>Duration (s)</th><th>Source</th><th>Cancelled</th></tr></thead><tbody id="ep"></tbody></table>
 <p class="mute">Runs fully offline on the Raspberry Pi. Prototype, not a medical device.</p></div>
-<div class="cam"><h2 style="margin-top:0">Camera</h2><img src="/camera.mjpg" alt="Live camera with pose"><p class="mute">Frames are processed in memory and never stored.</p></div></main>
+<div class="cam"><h2 style="margin-top:0">Camera</h2><img src="/camera.mjpg" alt="Live camera with pose"><p id="vinfo" style="font-size:20px;font-weight:700;margin:8px 0"></p><p class="mute">Frames are processed in memory and never stored.</p></div></main>
 <script>
 const c=document.getElementById('c'),g=c.getContext('2d');
 function draw(s){const W=c.width,H=c.height;g.clearRect(0,0,W,H);
@@ -183,7 +193,7 @@ function draw(s){const W=c.width,H=c.height;g.clearRect(0,0,W,H);
 function set(id,txt,ok){const e=document.getElementById(id);e.textContent=txt;e.className='pill '+(ok?'ok':'bad')}
 async function tick(){try{const s=await (await fetch('/api/state')).json();
  set('link',s.link?'Leg: connected':'Leg: no signal',s.link);set('unoS',s.uno?'Base: connected':'Base: not connected',s.uno);
- set('vis','Camera: '+s.vision.replace('_',' '),s.vision!=='off'&&s.vision!=='freeze');set('batt','Battery: '+(s.batt??'-')+'%',(s.batt??100)>20);set('loss','Loss: '+s.loss+'%',s.loss<1);
+ const v=s.vinfo||{};document.getElementById('vinfo').textContent=v.speed_ms==null?'':`Speed ${v.speed_ms} m/s · Cadence ${v.cadence} steps/min · Legs ${v.legs}`;set('vis','Camera: '+s.vision.replace('_',' '),s.vision!=='off'&&s.vision!=='freeze');set('batt','Battery: '+(s.batt??'-')+'%',(s.batt??100)>20);set('loss','Loss: '+s.loss+'%',s.loss<1);
  const st=document.getElementById('state');st.textContent=!s.link?'Leg sensor offline':s.freezing?'FREEZE: cueing':'Walking normally';st.className=s.freezing?'frz':'';
  draw(s);document.getElementById('n').textContent='('+s.episodes.filter(e=>e.cancelled==='no').length+' real, '+s.episodes.length+' total)';
  document.getElementById('ep').innerHTML=s.episodes.map(e=>`<tr><td>${e.start}</td><td>${e.end??''}</td><td>${e.duration??''}</td><td>${e.source}</td><td>${e.cancelled}</td></tr>`).join('');
