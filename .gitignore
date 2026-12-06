@@ -39,3 +39,16 @@ secrets.h
 # Large demo videos (over GitHub's 50 MB warning). The demo is on YouTube; GIFs are in docs/media/
 demos/demos1.mp4
 demos/demo2_scr.mp4
+
+# Video edits (upload to YouTube, do not commit)
+demos/video/
+
+# Raw clips and audio for the video edit: large, and the finished demo is on YouTube.
+# Note: the four demo clips already committed stay tracked - .gitignore cannot untrack them.
+# docs/media/ is deliberately NOT covered: the README's GIFs and thumbnail live there.
+demos/*.mp4
+demos/*.mov
+demos/*.mkv
+demos/*.mp3
+demos/*.wav
+demos/*.m4a
