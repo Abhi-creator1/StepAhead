@@ -6,6 +6,8 @@
 - Uno button (LABEL,false_alarm) -> marks the episode cancelled, sends CANCEL to the ESP32 (UDP 5006).
 - Dashboard on http://<pi-ip>:8000 : live freeze probability, link status, battery, episode list.
   Fully offline: no CDN, no web fonts, everything is in this file.
+- 7.6 personalised threshold: collects labelled leg probabilities (confirmed freezes, missed freezes,
+  false alarms, normal walking), picks the threshold that separates them, sends THRESHOLD to the ESP32.
 Run:  python3 pi/stepahead_server.py        (works without the Uno plugged in)
 """
 import csv, json, os, socket, threading, time
@@ -17,14 +19,19 @@ FRAME_PATH = "/dev/shm/stepahead_cam.jpg"   # written by pi/camera_pose.py
 FUSION = True                                 # 6.3: camera cancels leg alarms while the person keeps walking, confirms when hips are stuck
 UNO_PORT, BPM = "/dev/ttyACM0", 102
 CSV_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "episodes.csv")
+LABELS_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "labels.csv")
+DEFAULT_THRESHOLD, T_MIN, T_MAX = 0.8, 0.3, 0.9
 
 lock = threading.Lock()
 S = {"last_rx": 0.0, "esp_ip": None, "p": 0.0, "fi": None, "batt": None, "seq": None,
-     "received": 0, "lost": 0, "freezing": False, "uno": False, "threshold": 0.8,
+     "received": 0, "lost": 0, "freezing": False, "uno": False, "threshold": DEFAULT_THRESHOLD, "personal": None,
      "vision": "off", "vision_t": 0.0, "vinfo": {}, "vfreeze_since": None, "last_cue_on": 0.0}
 hist = deque(maxlen=60 * 4)          # 60 s of STATUS at 4 Hz: (time, p)
 episodes = []                        # dicts: start, end, duration, source, cancelled
 seen = deque(maxlen=200)
+labels = []                          # dicts: t, kind (freeze / missed / false_alarm / calm_stop), peak_p, how
+walk_p = deque(maxlen=4 * 600)       # leg p while the camera sees normal walking (negatives), last 10 min
+V = {"stop_t": None, "stop_peak": 0.0, "prev": "off"}   # camera stop tracking for automatic labels
 sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
 uno = None
 
@@ -44,6 +51,41 @@ def esp_send(msg):
         sock.sendto(json.dumps(msg).encode(), (S["esp_ip"], ESP_CMD_PORT))
 
 def stamp(): return time.strftime("%H:%M:%S")
+
+def peak_p(since_s):
+    t = time.time(); return max((p for ts, p in hist if t - ts <= since_s), default=0.0)
+
+def add_label(kind, pk, how):
+    """Call with lock held."""
+    labels.append({"t": stamp(), "kind": kind, "peak_p": round(pk, 2), "how": how})
+    with open(LABELS_PATH, "a", newline="") as f:
+        csv.writer(f).writerow([labels[-1][k] for k in ("t", "kind", "peak_p", "how")])
+
+def load_labels():
+    try:
+        with open(LABELS_PATH) as f:
+            for r in csv.reader(f):
+                if len(r) == 4: labels.append({"t": r[0], "kind": r[1], "peak_p": float(r[2]), "how": r[3]})
+    except (OSError, ValueError): pass
+
+def pick_threshold():
+    """Threshold that best separates this person's freezes from their false alarms and normal walking.
+    Positives: confirmed + missed freezes (peak p). Negatives: false alarms, calm stops (peak p) and walking p (95th pct)."""
+    pos = [l["peak_p"] for l in labels if l["kind"] in ("freeze", "missed")]
+    neg = [l["peak_p"] for l in labels if l["kind"] in ("false_alarm", "calm_stop")]
+    if walk_p:
+        w = sorted(walk_p); neg.append(w[int(0.95 * (len(w) - 1))])
+    if not pos: return None, "needs at least 1 freeze (confirmed or missed)"
+    best = None
+    for i in range(int(T_MIN * 100), int(T_MAX * 100) + 1):
+        t = i / 100
+        sens = sum(p >= t for p in pos) / len(pos)
+        spec = sum(n < t for n in neg) / len(neg) if neg else 1.0
+        target = max(min(pos) - 0.1, (max(neg) if neg else 0) + 0.1)                  # tie: just under this person's weakest freeze
+        score = (sens + spec, -abs(t - target))
+        if best is None or score > best[0]: best = (score, t, sens, spec)
+    _, t, sens, spec = best
+    return t, f"{len(pos)} freezes, {len(neg)} non-freezes: catches {sens:.0%}, ignores {spec:.0%}"
 
 def vision_fresh(): return time.time() - S["vision_t"] < 1.5
 
@@ -69,13 +111,16 @@ def on_event(kind, msg):
     elif kind == "FREEZE_END" and S["freezing"]:
         S["freezing"] = False
         e = episodes[-1]; e["end"] = stamp(); e["duration"] = round(time.time() - e["t0"], 1)
+        if e["cancelled"] == "no": add_label("freeze", peak_p(e["duration"] + 2), "leg alarm, " + e["source"])
         uno_send("CLEAR"); uno_send(f"COUNT,{sum(1 for x in episodes if x['cancelled'] == 'no')}")
     save_csv()
 
 def cancel_last(reason="yes"):
     with lock:
         if not episodes: return
-        e = episodes[-1]; e["cancelled"] = reason
+        e = episodes[-1]
+        if e["cancelled"] == "no": add_label("false_alarm", peak_p(time.time() - e["t0"] + 2), "cancel: " + reason)
+        e["cancelled"] = reason
         if S["freezing"]:
             S["freezing"] = False; e["end"] = stamp(); e["duration"] = round(time.time() - e["t0"], 1)
         save_csv()
@@ -109,6 +154,18 @@ def vision_loop():
         with lock:
             S["vision"], S["vision_t"] = msg.get("state", "off"), now
             S["vinfo"] = {k: msg.get(k) for k in ("speed_ms", "cadence", "legs")}
+            v, leg_on = S["vision"], now - S["last_rx"] < 1.5
+            if v == "walking" and leg_on and not S["freezing"]: walk_p.append(S["p"])
+            stopped = v in ("calm_stop", "freeze")
+            if stopped and V["prev"] == "walking": V["stop_t"], V["stop_peak"] = now, 0.0
+            if stopped and V["stop_t"] and leg_on: V["stop_peak"] = max(V["stop_peak"], S["p"])
+            if not stopped and V["stop_t"]:        # stop period ended: label it
+                if now - V["stop_t"] >= 1.5 and leg_on and not S["freezing"]:
+                    pk = max(V["stop_peak"], peak_p(now - V["stop_t"]))
+                    if pk >= T_MIN and pk < S["threshold"] and now - S.get("missed_t", 0) > 10: add_label("missed", pk, "camera: hips stuck, leg below threshold")
+                    elif pk < T_MIN: add_label("calm_stop", pk, "camera: calm stop")
+                V["stop_t"] = None
+            V["prev"] = v
             if S["vision"] == "freeze":
                 S["vfreeze_since"] = S["vfreeze_since"] or now
                 if episodes and S["freezing"] and episodes[-1]["source"] == "leg": episodes[-1]["source"] = "leg+camera"; save_csv()
@@ -138,7 +195,9 @@ def api_state():
     with lock:
         total = S["received"] + S["lost"]
         return jsonify(vision=S["vision"] if vision_fresh() else "off", vinfo=S["vinfo"] if vision_fresh() else {}, fusion=FUSION, link=(now - S["last_rx"]) < 1.5, p=S["p"], fi=S["fi"], batt=S["batt"],
-                       freezing=S["freezing"], uno=S["uno"], threshold=S["threshold"],
+                       freezing=S["freezing"], uno=S["uno"], threshold=S["threshold"], personal=S["personal"],
+                       labels=list(reversed(labels[-8:])), n_pos=sum(l["kind"] in ("freeze", "missed") for l in labels),
+                       n_neg=sum(l["kind"] in ("false_alarm", "calm_stop") for l in labels), n_walk=len(walk_p),
                        loss=round(100 * S["lost"] / total, 2) if total else 0,
                        hist=[[round(t - now, 2), p] for t, p in hist],
                        episodes=[{k: e[k] for k in ("start", "end", "duration", "source", "cancelled")} for e in reversed(episodes)])
@@ -157,6 +216,34 @@ def camera():
             except OSError: pass
             time.sleep(0.05)
     return Response(gen(), mimetype="multipart/x-mixed-replace; boundary=frame")
+
+@app.route("/api/missed", methods=["POST"])
+def api_missed():
+    """Operator: 'that was a freeze and the leg did not cue' -> positive label from the last 6 s."""
+    with lock: add_label("missed", peak_p(6), "button"); S["missed_t"] = time.time(); n = len(labels)
+    return jsonify(ok=True, labels=n)
+
+@app.route("/api/personalise", methods=["POST"])
+def api_personalise():
+    with lock: t, why = pick_threshold()
+    if t is None: return jsonify(ok=False, why=why)
+    with lock: S["threshold"], S["personal"] = t, why
+    esp_send({"t": "THRESHOLD", "v": t})
+    return jsonify(ok=True, threshold=t, why=why)
+
+@app.route("/api/reset_threshold", methods=["POST"])
+def api_reset_threshold():
+    with lock: S["threshold"], S["personal"] = DEFAULT_THRESHOLD, None
+    esp_send({"t": "THRESHOLD", "v": DEFAULT_THRESHOLD})
+    return jsonify(ok=True)
+
+@app.route("/api/clear_labels", methods=["POST"])
+def api_clear_labels():
+    with lock:
+        labels.clear(); walk_p.clear()
+        try: os.remove(LABELS_PATH)
+        except OSError: pass
+    return jsonify(ok=True)
 
 @app.route("/api/cancel", methods=["POST"])
 def api_cancel():
@@ -179,7 +266,14 @@ button{font:700 15px system-ui;padding:8px 16px;border-radius:8px;border:2px sol
 <span class="pill" id="batt">Battery: -</span><span class="pill" id="loss">Loss: -</span><span class="pill" id="vis">Camera: -</span></header>
 <main><div><div id="state">Waiting for the leg sensor...</div>
 <div class="mute">Freeze probability, last 60 s (dashed line: cue threshold)</div><canvas id="c" width="1000" height="260"></canvas>
-<p><button onclick="fetch('/api/cancel',{method:'POST'})">False alarm: cancel</button></p>
+<p><button onclick="fetch('/api/cancel',{method:'POST'})">False alarm: cancel</button>
+<button onclick="fetch('/api/missed',{method:'POST'})" style="border-color:#1d5f8a;color:#1d5f8a">Missed freeze</button></p>
+<div style="background:var(--tint);border-radius:8px;padding:10px 14px;margin:10px 0"><b>Threshold <span id="thr"></span></b> <span id="pers" class="mute"></span><br>
+<span class="mute" id="lab"></span><br>
+<button onclick="pers()" style="border-color:var(--green);color:var(--green);margin-top:6px">Personalise</button>
+<button onclick="fetch('/api/reset_threshold',{method:'POST'})" style="border-color:var(--mute);color:var(--mute)">Reset to 0.80</button>
+<button onclick="if(confirm('Delete all labels?'))fetch('/api/clear_labels',{method:'POST'})" style="border-color:var(--mute);color:var(--mute)">Clear labels</button>
+<div id="pmsg" class="mute"></div><table id="lt" style="font-size:14px"></table></div>
 <h2>Episodes <span id="n" class="mute"></span></h2>
 <table><thead><tr><th>Start</th><th>End</th><th>Duration (s)</th><th>Source</th><th>Cancelled</th></tr></thead><tbody id="ep"></tbody></table>
 <p class="mute">Runs fully offline on the Raspberry Pi. Prototype, not a medical device.</p></div>
@@ -190,11 +284,15 @@ function draw(s){const W=c.width,H=c.height;g.clearRect(0,0,W,H);
  g.strokeStyle='#dde2e8';g.lineWidth=1;for(let i=0;i<=4;i++){const y=H-i*H/4;g.beginPath();g.moveTo(0,y);g.lineTo(W,y);g.stroke()}
  g.setLineDash([8,6]);g.strokeStyle='#c8102e';const ty=H-s.threshold*H;g.beginPath();g.moveTo(0,ty);g.lineTo(W,ty);g.stroke();g.setLineDash([]);
  g.strokeStyle='#1d5f8a';g.lineWidth=3;g.beginPath();s.hist.forEach((h,i)=>{const x=W+h[0]/60*W,y=H-h[1]*H;i?g.lineTo(x,y):g.moveTo(x,y)});g.stroke()}
+async function pers(){const r=await (await fetch('/api/personalise',{method:'POST'})).json();document.getElementById('pmsg').textContent=r.ok?('Sent THRESHOLD '+r.threshold.toFixed(2)+' to the leg ('+r.why+')'):('Not yet: '+r.why)}
 function set(id,txt,ok){const e=document.getElementById(id);e.textContent=txt;e.className='pill '+(ok?'ok':'bad')}
 async function tick(){try{const s=await (await fetch('/api/state')).json();
  set('link',s.link?'Leg: connected':'Leg: no signal',s.link);set('unoS',s.uno?'Base: connected':'Base: not connected',s.uno);
  const v=s.vinfo||{};document.getElementById('vinfo').textContent=v.speed_ms==null?'':`Speed ${v.speed_ms} m/s · Cadence ${v.cadence} steps/min · Legs ${v.legs}`;set('vis','Camera: '+s.vision.replace('_',' '),s.vision!=='off'&&s.vision!=='freeze');set('batt','Battery: '+(s.batt??'-')+'%',(s.batt??100)>20);set('loss','Loss: '+s.loss+'%',s.loss<1);
  const st=document.getElementById('state');st.textContent=!s.link?'Leg sensor offline':s.freezing?'FREEZE: cueing':'Walking normally';st.className=s.freezing?'frz':'';
+ document.getElementById('thr').textContent=s.threshold.toFixed(2)+(s.personal?' (personalised)':' (default)');document.getElementById('pers').textContent=s.personal||'';
+ document.getElementById('lab').textContent=`Labels: ${s.n_pos} freezes, ${s.n_neg} false alarms / calm stops, ${s.n_walk} walking samples`;
+ document.getElementById('lt').innerHTML=s.labels.map(l=>`<tr><td>${l.t}</td><td>${l.kind.replace('_',' ')}</td><td>peak ${l.peak_p.toFixed(2)}</td><td>${l.how}</td></tr>`).join('');
  draw(s);document.getElementById('n').textContent='('+s.episodes.filter(e=>e.cancelled==='no').length+' real, '+s.episodes.length+' total)';
  document.getElementById('ep').innerHTML=s.episodes.map(e=>`<tr><td>${e.start}</td><td>${e.end??''}</td><td>${e.duration??''}</td><td>${e.source}</td><td>${e.cancelled}</td></tr>`).join('');
 }catch(e){set('link','Pi not reachable',false)}}
@@ -205,6 +303,7 @@ setInterval(tick,250);tick();
 def index(): return Response(PAGE, mimetype="text/html")
 
 if __name__ == "__main__":
+    load_labels()
     threading.Thread(target=udp_loop, daemon=True).start()
     threading.Thread(target=uno_loop, daemon=True).start()
     threading.Thread(target=vision_loop, daemon=True).start()
