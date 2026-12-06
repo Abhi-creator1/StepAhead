@@ -8,13 +8,17 @@ KA:IGNITE 2026 hackathon · Track: **Edge AI** · Team **Wave**
 
 **Team:** Piyush Gawhale (shin node firmware and electronics, Uno base station, on-device CNN) · Abhishek Thakur (Raspberry Pi, camera pose, fusion, dashboard) · Shubham Tangadpalliwar (CNN training and quantisation)
 
-> ### ▶ Demo video (2 min): **[YOUTUBE_LINK_HERE](YOUTUBE_LINK_HERE)**
+> ### ▶ Demo video (2 min): **[youtu.be/ILdJ33SCwtQ](https://youtu.be/ILdJ33SCwtQ)**
+
+<p align="center">
+  <a href="https://youtu.be/ILdJ33SCwtQ"><img src="docs/media/stepahead-thumbnail.jpg" alt="Watch the StepAhead demo video on YouTube" width="70%"></a>
+</p>
 
 <p align="center">
   <img src="docs/media/stepahead-dashboard.gif" alt="Offline dashboard: leg probability rises, FREEZE: cueing, camera confirms hips stopped, episode logged" width="62%">
   <img src="docs/media/stepahead-walk.gif" alt="Walking test in front of the Pi camera with the shin pod" width="34%">
 </p>
-<p align="center"><em>Left: the Pi's offline dashboard during a live test (2x speed). A mimicked freeze makes the leg probability jump, the shin starts cueing, the Hailo pose model sees the hips stop, and the episode is logged as leg + camera. Right: the walking test with the shin pod (3x speed).</em></p>
+<p align="center"><em>Left: the Pi's offline dashboard during a live test (2x speed). A mimicked freeze makes the leg probability jump, cuePOD starts the vibration cue, the Hailo pose model sees the hips stop, and the episode is logged as leg + camera. Right: the walking test with the shin pod (3x speed).</em></p>
 
 > Proof of concept built in one weekend. All freezes in the demo are mimicked by team members (see [What is real and what is simulated](#what-is-real-and-what-is-simulated)).
 
@@ -24,7 +28,7 @@ KA:IGNITE 2026 hackathon · Track: **Edge AI** · Team **Wave**
   <img src="demos/Cam_Pi_base.jpeg" alt="Raspberry Pi 5 with AI HAT on the 3D-printed camera stand" height="300">
   <img src="demos/lcd.jpeg" alt="Uno R4 base station: LCD shows StepAhead OK, 0 freezes today" height="300">
 </p>
-<p align="center"><em>Shin pod on the calf · Pi 5 + Hailo-8 on the printed camera stand · Uno base station</em></p>
+<p align="center"><em>cuePOD on the shin · HomePOD (Pi 5 + Hailo-8) on the printed camera stand · BasePOD (Uno R4)</em></p>
 
 ---
 
@@ -32,34 +36,34 @@ KA:IGNITE 2026 hackathon · Track: **Edge AI** · Team **Wave**
 
 Freezing of gait (FoG) is one of the most disabling symptoms of Parkinson's disease: mid-walk, the feet suddenly feel "glued to the floor" while the body keeps moving forward. It causes many of the falls in Parkinson's. Freezes last seconds, so help has to arrive in **about a second**, and it has to work anywhere: at home, in a supermarket, on a walk, with or without Wi-Fi.
 
-A well-known way to break a freeze is a **rhythmic external cue**: a vibration or a metronome beat that the person steps to.
+A well-known way to break a freeze is a **rhythmic external cue**. The brain's automatic stepping rhythm is impaired, but movement driven by an outside signal still works, so the person "borrows" the beat and steps to it. A cue that runs all the time loses its effect, so the ideal device stays quiet and cues **only when a freeze starts**.
 
 ## What we built
 
 In one weekend we designed, printed, wired, trained and connected a three-part edge system. The part that matters for safety runs entirely on a microcontroller worn on the shin.
 
-- We **3D-printed a calf pod** that holds the Nano ESP32, accelerometer and vibration motor, and a **camera stand** for the Pi.
+- We **3D-printed cuePOD**, a calf pod that holds the Nano ESP32, accelerometer and vibration motor, and a **camera stand** for the Pi.
 - We **wrote the shin firmware** that detects freezes on the device and cues within a second.
 - We **trained a CNN on real patient data, quantised it to int8 and deployed it on the Nano** as an edge AI model.
-- We **built the Pi side**: Wi-Fi hotspot, pose model on the Hailo-8, leg + camera fusion, threshold personalisation and an offline dashboard.
-- We **built a base station** with an LCD, metronome and a false-alarm button.
+- We **built HomePOD on the Raspberry Pi 5**: Wi-Fi hotspot, pose model on the Hailo-8, leg + camera fusion, threshold personalisation and an offline dashboard.
+- We **built BasePOD on an Arduino Uno R4**, with an LCD, metronome and a false-alarm button.
 
 | Part | Hardware | Role |
 |---|---|---|
-| **The reflex** (shin node) | Arduino Nano ESP32 + LIS2DH accelerometer + vibration motor, in a 3D-printed calf pod | Samples the leg at 64 Hz and every 0.25 s runs **AI #1, an int8 1D-CNN (TensorFlow Lite Micro)** on the last 2 s. When it detects a freeze it **starts a rhythmic vibration cue (102 beats/min) on its own**. Never waits for anything else. |
-| **The brain** (home station) | Raspberry Pi 5 + AI HAT (Hailo-8, 26 TOPS) + Camera Module 3 | Runs its own Wi-Fi hotspot, receives the shin's data, runs **AI #2, a pose model on the Hailo-8**, to check whether the person is really stuck, cancels false alarms, logs episodes, **personalises the shin's threshold**, serves an offline dashboard. |
-| **The alarm** (base station) | Arduino Uno R4 + 16x2 RGB LCD + speaker + button | Shows the alert, plays a metronome, and has a **"false alarm" button** that labels the episode. |
+| **cuePOD** (on the shin) | Arduino Nano ESP32 + LIS2DH accelerometer + vibration motor, in a 3D-printed calf pod | Samples the leg at 64 Hz and every 0.25 s runs **AI #1, an int8 1D-CNN (TensorFlow Lite Micro)** on the last 2 s. When it detects a freeze it **starts the main cue: a rhythmic vibration against the shin (102 beats/min)** that the person feels and steps to. Works on its own and never waits for anything else. |
+| **HomePOD** (at home) | Raspberry Pi 5 + AI HAT (Hailo-8, 26 TOPS) + Camera Module 3 | Runs its own Wi-Fi hotspot, receives the shin's data, runs **AI #2, a pose model on the Hailo-8**, to check whether the person is really stuck, cancels false alarms, logs episodes, **personalises the shin's threshold**, serves an offline dashboard. |
+| **BasePOD** (base station) | Arduino Uno R4 + 16x2 RGB LCD + speaker + button | For carers and the room: shows the alert on a red LCD, plays the same beat on a speaker, and has a **"false alarm" button** that labels the episode. The vibration on the shin stays the main cue. |
 
 ```mermaid
 flowchart LR
-    subgraph SHIN["Shin pod: Nano ESP32 (AI 1, on the body)"]
+    subgraph SHIN["cuePOD: Nano ESP32 on the shin (AI 1)"]
         direction TB
         A["Accelerometer<br/>3 axes, 64 Hz"] --> B["int8 1D-CNN<br/>22 KB, 18 ms per window"]
         B --> C{"Freeze?"}
-        C -- yes --> D["Vibration cue<br/>102 beats/min"]
+        C -- yes --> D["Vibration cue on the shin<br/>102 beats/min (main cue)"]
     end
 
-    subgraph PI["Home station: Pi 5 + Hailo-8 (AI 2)"]
+    subgraph PI["HomePOD: Pi 5 + Hailo-8 (AI 2)"]
         direction TB
         E["Camera Module 3"] --> F["YOLOv8 pose<br/>on the Hailo-8 NPU"]
         F --> G{"Hips stuck?"}
@@ -68,9 +72,9 @@ flowchart LR
         H --> P["Personalised<br/>threshold"]
     end
 
-    subgraph BASE["Base station: Uno R4"]
+    subgraph BASE["BasePOD: Uno R4"]
         direction TB
-        J["Red LCD alert<br/>+ metronome"]
+        J["Red LCD alert<br/>+ metronome for carers"]
         K["False-alarm<br/>button"]
     end
 
@@ -81,27 +85,35 @@ flowchart LR
     K -- "label" --> P
 ```
 
-<p align="center"><em>Everything runs on the Pi's own Wi-Fi hotspot: no internet, no cloud. Outdoors, the shin pod works alone.</em></p>
+<p align="center"><em>Everything runs on HomePOD's own Wi-Fi hotspot: no internet, no cloud. Outdoors, cuePOD works alone.</em></p>
+
+### Private by design: everything stays in the home
+
+HomePOD (the Raspberry Pi 5) **is** the whole infrastructure. It creates its own Wi-Fi network, cuePOD and BasePOD connect only to it, and the dashboard is served from it. There is **no cloud, no external server and no other computer** in the loop.
+
+- **Camera video never leaves the Pi.** Frames are processed in memory on the Hailo-8 and never saved or sent anywhere.
+- **Health data stays local.** Freeze episodes and labels are stored on the Pi, in the home, owned by the patient.
+- **Works with no internet at all.** Nothing depends on a connection, so there is nothing to go down and nothing to leak.
 
 ### How the pieces work together
 
-1. **Detect on the leg (AI #1).** Every 0.25 s the shin node feeds the last 2 s of 3-axis acceleration into a 22 KB int8 CNN running on the ESP32 (18 ms per inference). Alongside the raw signal, the model gets the *freeze index* per axis: the energy in the "trembling" band (3 to 8 Hz) typical of a freeze, compared with the walking band (0.5 to 3 Hz). When the freeze probability is over the threshold (0.8 by default) in two windows in a row, the cue starts; it stops once the probability stays below 0.3 for 1 s, or when the Pi sends `CANCEL`.
-2. **Cue immediately.** The vibration motor pulses at 102 per minute against the calf, and the Uno base plays the same rhythm. Outdoors the shin node works completely alone.
-3. **Confirm with the camera (indoors, AI #2).** One second after a leg alarm, the Pi checks the Hailo pose model: if the hips are still moving forward, the person is walking and the alarm is cancelled ("camera: still walking"); if the hips are stuck, the episode is confirmed as *leg + camera*.
-4. **Learn the person.** Confirmed freezes, missed freezes, false-alarm button presses and stretches of normal walking become labels. The Pi picks the threshold that best separates this person's freezes from their normal walking and sends it to the shin node (`THRESHOLD`). The leg model gets better for the person who wears it, and keeps that threshold when it leaves the house.
+1. **Detect on the leg (cuePOD, AI #1).** Every 0.25 s cuePOD feeds the last 2 s of 3-axis acceleration into a 22 KB int8 CNN running on the ESP32 (18 ms per inference). Alongside the raw signal, the model gets the *freeze index* per axis: the energy in the "trembling" band (3 to 8 Hz) typical of a freeze, compared with the walking band (0.5 to 3 Hz). When the freeze probability is over the threshold (0.8 by default) in two windows in a row, the cue starts; it stops once the probability stays below 0.3 for 1 s, or when the Pi sends `CANCEL`.
+2. **Cue immediately, on the body.** cuePOD's vibration motor pulses at 102 per minute against the shin: a private, physical cue the person feels and steps to. BasePOD shows a red alert and plays the same beat for carers. Outdoors, cuePOD works completely alone.
+3. **Confirm with the camera (HomePOD, AI #2).** One second after a leg alarm, the Pi checks the Hailo pose model: if the hips are still moving forward, the person is walking and the alarm is cancelled ("camera: still walking"); if the hips are stuck, the episode is confirmed as *leg + camera*.
+4. **Learn the person.** Confirmed freezes, missed freezes, false-alarm button presses and stretches of normal walking become labels. The Pi picks the threshold that best separates this person's freezes from their normal walking and sends it to cuePOD (`THRESHOLD`). The leg model gets better for the person who wears it, and keeps that threshold when it leaves the house.
 
 ### Why edge AI
 
 - **Embodied AI:** StepAhead senses the body (leg motion and posture) and acts on it physically, with a vibration cue the person can feel, in a closed loop of under a second.
 - **Two AI models, both on the edge:** a CNN on a microcontroller on the leg, and a pose model on the Hailo-8 NPU at home. No inference leaves the devices.
 - **Latency:** the cue must start in about 1 s; a round trip to a server is not acceptable.
-- **Works anywhere:** no network on a walk outside; the shin node needs nothing else.
-- **Privacy:** camera frames stay in memory on the Pi and are never saved or sent anywhere. Only events and numbers are logged.
+- **Works anywhere:** no network on a walk outside; cuePOD needs nothing else.
+- **Privacy:** everything is hosted on HomePOD's own hotspot. Camera frames stay in memory and are never saved or sent; episode data never leaves the home.
 - **Low power, low cost:** a microcontroller on the leg, a power bank in the pocket.
 
 ## Bill of materials
 
-**Shin node ("the reflex")**
+**cuePOD (on the shin)**
 
 | Qty | Part | Notes |
 |---|---|---|
@@ -114,7 +126,7 @@ flowchart LR
 | 4 | M3 socket-head screws | Close the lid (thread into 2.6 mm pilot holes) |
 | 1 | Strap with clips | Through the slots in the pod, around the calf |
 
-**Home station ("the brain")**
+**HomePOD (at home)**
 
 | Qty | Part | Notes |
 |---|---|---|
@@ -126,7 +138,7 @@ flowchart LR
 | 1 | M3 screw + nut | Tilt hinge of the camera stand |
 | 4 + 4 | M2.5 standoffs/screws, M2 screws | Pi 5 on the stand shelf, camera board on the tilt arm |
 
-**Base station ("the alarm")**
+**BasePOD (base station)**
 
 | Qty | Part | Notes |
 |---|---|---|
@@ -146,9 +158,9 @@ Pin tables for every part: [`firmware/WIRING.md`](firmware/WIRING.md). Printed o
 
 **Baseline: freeze index** (Moore et al., 2008), thresholds learned on 9 patients and tested on the 10th: mean **sensitivity 0.85, specificity 0.73** ([`ml/results/baseline_fi.csv`](ml/results/baseline_fi.csv)).
 
-**AI #1, on the shin: 1D-CNN**, 3 conv layers (16/32/32 filters) + global average pooling + dense, with the freeze index as an extra input. 9,617 parameters, **int8-quantised to 22 KB**. **Runs live on the Nano ESP32** in the demo firmware (`firmware/shin/shin_ml`) with TensorFlow Lite Micro: **18 ms per inference** (a window arrives every 250 ms), 7.7 KB tensor arena, outputs matching the laptop (e.g. 5 Hz tremble window: laptop p = 0.988, Nano p = 0.977). Details: [`docs/ml-on-nano.md`](docs/ml-on-nano.md), [`ml/models/fog_cnn_config.json`](ml/models/fog_cnn_config.json).
+**AI #1, on cuePOD: 1D-CNN**, 3 conv layers (16/32/32 filters) + global average pooling + dense, with the freeze index as an extra input. 9,617 parameters, **int8-quantised to 22 KB**. **Runs live on the Nano ESP32** in the demo firmware (`firmware/shin/shin_ml`) with TensorFlow Lite Micro: **18 ms per inference** (a window arrives every 250 ms), 7.7 KB tensor arena, outputs matching the laptop (e.g. 5 Hz tremble window: laptop p = 0.988, Nano p = 0.977). Details: [`docs/ml-on-nano.md`](docs/ml-on-nano.md), [`ml/models/fog_cnn_config.json`](ml/models/fog_cnn_config.json).
 
-**AI #2, at home: pose estimation on the Hailo-8.** YOLOv8m-pose through the Hailo pipeline. Calibrated on our walkway (3 m tape test, confirmed by timed walks). Finding: at 3 to 4 m the pose model **cannot** see small leg trembles, so trembling is the shin's job and the camera judges only *hip progress* (walking vs. stuck). Walking toward/away from the camera is detected from the body's size change, and a 1 s hold stops turns from counting as freezes.
+**AI #2, on HomePOD: pose estimation on the Hailo-8.** YOLOv8m-pose through the Hailo pipeline. Calibrated on our walkway (3 m tape test, confirmed by timed walks). Finding: at 3 to 4 m the pose model **cannot** see small leg trembles, so trembling is the shin's job and the camera judges only *hip progress* (walking vs. stuck). Walking toward/away from the camera is detected from the body's size change, and a 1 s hold stops turns from counting as freezes.
 
 ![1D-CNN training curves](ml/results/cnn_final_curves.png)
 
@@ -170,10 +182,10 @@ As required by the hackathon rules:
 
 | | Status |
 |---|---|
-| Shin node: accelerometer, int8 CNN freeze detection on the ESP32, vibration cue, Wi-Fi link to the Pi | **Real**, running live on the Nano ESP32 in the 3D-printed pod throughout the demo (`firmware/shin/shin_ml`) |
+| cuePOD: accelerometer, int8 CNN freeze detection on the ESP32, vibration cue, Wi-Fi link to the Pi | **Real**, running live on the Nano ESP32 in the 3D-printed pod throughout the demo (`firmware/shin/shin_ml`) |
 | Freezes in the demo | **Mimicked** by healthy team members (trembling in place). We had no patients and no clinical testing. |
 | CNN training data | **Public dataset** (Daphnet, 10 patients), not our own recordings. |
-| Camera pose on the Hailo-8, fusion and cancel/confirm logic, episode log, dashboard, Uno base station | **Real**, running live and offline |
+| Camera pose on the Hailo-8, fusion and cancel/confirm logic, episode log, dashboard (HomePOD), BasePOD | **Real**, running live and offline |
 | Threshold personalisation | **Real code**, mainly tested with `pi/fake_shin.py`, a simulated shin node that sends strong and weak freezes. A few labels from live tests. |
 | Not built | Clinical validation, outdoor phone app, long battery life. The 1.8" TFT display was tried and parked. |
 
@@ -205,11 +217,11 @@ More demo clips and photos: [`demos/`](demos/).
 
 ## Run it
 
-**Shin node** (Arduino IDE, board "Arduino Nano ESP32"): install the **Chirale_TensorFlowLite** library, copy `firmware/shin/shin_ml/secrets.example.h` to `secrets.h`, fill in the hotspot name, password and Pi IP (`10.42.0.1`), upload `shin_ml`. (`shin_main` is the fallback without the model; `shin_ml` also falls back to the freeze index by itself if the model fails to load.) `secrets.h` is git-ignored, so the hotspot password never lands in the repo.
+**cuePOD** (Arduino IDE, board "Arduino Nano ESP32"): install the **Chirale_TensorFlowLite** library, copy `firmware/shin/shin_ml/secrets.example.h` to `secrets.h`, fill in the hotspot name, password and Pi IP (`10.42.0.1`), upload `shin_ml`. (`shin_main` is the fallback without the model; `shin_ml` also falls back to the freeze index by itself if the model fails to load.) `secrets.h` is git-ignored, so the hotspot password never lands in the repo.
 
 **Wear the pod the same way every time.** The sensor axes were mapped on the shin (forward = +Z, vertical = +X, lateral = +Y, see [`ml/axis_map.py`](ml/axis_map.py)); turning the pod changes what the model sees. Wiring: [`firmware/WIRING.md`](firmware/WIRING.md), assembly: [`docs/shin-assembly.md`](docs/shin-assembly.md).
 
-**Base station:** upload `firmware/base/base_1_10_uno` to the Uno R4 and plug it into the Pi by USB.
+**BasePOD:** upload `firmware/base/base_1_10_uno` to the Uno R4 and plug it into the Pi by USB.
 
 **Raspberry Pi 5** (Raspberry Pi OS Trixie, AI HAT with Hailo-8, [hailo-apps](https://github.com/hailo-ai/hailo-apps) installed):
 ```bash
