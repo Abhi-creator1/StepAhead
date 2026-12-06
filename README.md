@@ -158,6 +158,11 @@ Pin tables for every part: [`firmware/WIRING.md`](firmware/WIRING.md). Printed o
 
 **AI #1, on cuePOD: 1D-CNN**, 3 conv layers (16/32/32 filters) + global average pooling + dense, with the freeze index as an extra input. 9,617 parameters, **int8-quantised to 22 KB**. **Runs live on the Nano ESP32** in the demo firmware (`firmware/shin/shin_ml`) with TensorFlow Lite Micro: **18 ms per inference** (a window arrives every 250 ms), 7.7 KB tensor arena, outputs matching the laptop (e.g. 5 Hz tremble window: laptop p = 0.988, Nano p = 0.977). Details: [`docs/ml-on-nano.md`](docs/ml-on-nano.md), [`ml/models/fog_cnn_config.json`](ml/models/fog_cnn_config.json).
 
+<p align="center">
+  <img src="docs/media/cuepod-cnn-explained.png" alt="cuePOD's 1D-CNN layer by layer: 2 s of 3-axis shin motion, three conv layers, global average pooling joined with 6 freeze-index numbers, a 32-neuron dense layer and a sigmoid output p that starts the vibration cue above 0.8 and stops it under 0.3" width="100%">
+</p>
+<p align="center"><em>Inside cuePOD's network. Purple: features the CNN learns itself. Teal: the classic freeze index, given as a hint. Orange: the freeze and the cue.</em></p>
+
 **AI #2, on HomePOD: pose estimation on the Hailo-8.** YOLOv8m-pose through the Hailo pipeline. Calibrated on our walkway (3 m tape test, confirmed by timed walks). Finding: at 3 to 4 m the pose model **cannot** see small leg trembles, so trembling is the shin's job and the camera judges only *hip progress* (walking vs. stuck). Walking toward/away from the camera is detected from the body's size change, and a 1 s hold stops turns from counting as freezes.
 
 ![1D-CNN training curves](ml/results/cnn_final_curves.png)
