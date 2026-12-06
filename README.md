@@ -6,8 +6,6 @@
 
 KA:IGNITE 2026 hackathon · Track: **Edge AI** · Team **Wave**
 
-**Team:** Piyush Gawhale (shin node firmware and electronics, Uno base station, on-device CNN) · Abhishek Thakur (Raspberry Pi, camera pose, fusion, dashboard) · Shubham Tangadpalliwar (CNN training and quantisation)
-
 > ### ▶ Demo video (2 min): **[youtu.be/ILdJ33SCwtQ](https://youtu.be/ILdJ33SCwtQ)**
 
 <p align="center">
