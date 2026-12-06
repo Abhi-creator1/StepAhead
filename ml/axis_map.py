@@ -17,9 +17,9 @@ import sys
 
 import numpy as np
 
-# TODO(3.7): placeholder until the Velcro mount exists. Board flat reads Z = -1000 mg (note 1.4);
-# on the outer shin with the board's Y axis pointing up this would be the mapping below.
-MAPPING = {"fwd": ("x", +1), "vert": ("y", +1), "lat": ("z", +1)}
+# Measured with the 3D-printed pod worn on the outer shin (TOP to the knee, FRONT forward). Only valid for that wearing position.
+# Sun 6 Dec 06:33 (Piyush, firmware/shin/tests/test_5_5_axis_map): standing x = +1008 mg, leaning forward z changed by -670 mg.
+MAPPING = {"fwd": ("z", +1), "vert": ("x", +1), "lat": ("y", +1)}
 _IDX = {"x": 0, "y": 1, "z": 2}
 
 
